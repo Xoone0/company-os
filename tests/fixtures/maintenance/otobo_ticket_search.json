@@ -1,0 +1,14 @@
+{
+  "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "demo_ticket_records": [
+    {"demo_ticket_key":"OTO-FAKE-101","demo_otobo_customer_key":"OBO-FAKE-A","demo_ticket_state":"fake_work_open","demo_ticket_priority":"fake_level_urgent","demo_followup_day":"2026-10-28","demo_record_update_day":"2026-10-26"},
+    {"demo_ticket_key":"OTO-FAKE-201","demo_otobo_customer_key":"OBO-FAKE-B","demo_ticket_state":"fake_work_open","demo_ticket_priority":"fake_level_normal","demo_followup_day":"2026-10-29","demo_record_update_day":"2026-10-26"},
+    {"demo_ticket_key":"OTO-FAKE-202","demo_otobo_customer_key":"OBO-FAKE-B","demo_ticket_state":"fake_work_waiting","demo_ticket_priority":"fake_level_normal","demo_followup_day":null,"demo_record_update_day":"2026-10-26"},
+    {"demo_ticket_key":"OTO-FAKE-301","demo_otobo_customer_key":"OBO-FAKE-C","demo_ticket_state":"fake_work_open","demo_ticket_priority":"fake_level_normal","demo_followup_day":"2026-10-26","demo_record_update_day":"2026-10-26"},
+    {"demo_ticket_key":"OTO-FAKE-501","demo_otobo_customer_key":"OBO-FAKE-E","demo_ticket_state":"fake_unknown_state","demo_ticket_priority":"fake_level_urgent","demo_followup_day":null,"demo_record_update_day":"2026-10-26"},
+    {"demo_ticket_key":"OTO-FAKE-601","demo_otobo_customer_key":"OBO-FAKE-F","demo_ticket_state":"fake_work_closed","demo_ticket_priority":"fake_level_low","demo_followup_day":null,"demo_record_update_day":"2026-10-26"},
+    {"demo_ticket_key":"OTO-FAKE-601","demo_otobo_customer_key":"OBO-FAKE-F","demo_ticket_state":"fake_work_closed","demo_ticket_priority":"fake_level_low","demo_followup_day":null,"demo_record_update_day":"2026-10-26"},
+    {"demo_ticket_key":"OTO-FAKE-ORPHAN","demo_otobo_customer_key":"OBO-FAKE-MISSING","demo_ticket_state":"fake_work_open","demo_ticket_priority":"fake_level_urgent","demo_followup_day":null,"demo_record_update_day":"2026-10-26"}
+  ],
+  "_field_evidence":"entire demo_ticket_records shape is SYNTHETIC, not OTOBO ticket.search/get response schema"
+}

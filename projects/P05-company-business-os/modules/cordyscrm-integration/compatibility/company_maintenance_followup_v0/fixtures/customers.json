@@ -1,0 +1,12 @@
+[
+  {"customer_id":"C001","customer_name":"模拟医院甲"},
+  {"customer_id":"C002","customer_name":"模拟学校乙"},
+  {"customer_id":"C003","customer_name":"模拟商场丙"},
+  {"customer_id":"C004","customer_name":"模拟写字楼丁"},
+  {"customer_id":"C005","customer_name":"模拟企业戊"},
+  {"customer_id":"C006","customer_name":"模拟医院己"},
+  {"customer_id":"C007","customer_name":"模拟学校庚"},
+  {"customer_id":"C008","customer_name":"模拟商场辛"},
+  {"customer_id":"C009","customer_name":"模拟办公楼壬"},
+  {"customer_id":"C010","customer_name":"模拟医院癸"}
+]

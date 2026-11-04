@@ -1,0 +1,16 @@
+[
+  {"ticket_id":"T101","customer_ref":"C001","state":"open","priority":"high","followup_on":"2026-10-28","updated_at":"2026-10-26"},
+  {"ticket_id":"T201","customer_ref":"C002","state":"open","priority":"normal","followup_on":"2026-10-30","updated_at":"2026-10-26"},
+  {"ticket_id":"T202","customer_ref":"C002","state":"pending","priority":"normal","followup_on":null,"updated_at":"2026-10-26"},
+  {"ticket_id":"T301","customer_ref":"C003","state":"pending","priority":"normal","followup_on":"2026-10-28","updated_at":"2026-10-26"},
+  {"ticket_id":"T501","customer_ref":"C005","state":"open","priority":null,"followup_on":null,"updated_at":"2026-10-26"},
+  {"ticket_id":"T601","customer_ref":"C006","state":"closed","priority":"low","followup_on":null,"updated_at":"2026-10-26"},
+  {"ticket_id":"T601","customer_ref":"C006","state":"closed","priority":"low","followup_on":null,"updated_at":"2026-10-26"},
+  {"ticket_id":"T701","customer_ref":"C007","state":"open","priority":"normal","followup_on":"2026-10-27","updated_at":"2026-10-26"},
+  {"ticket_id":"T801","customer_ref":"C008","state":"open","priority":"normal","followup_on":null,"updated_at":"2026-10-20"},
+  {"ticket_id":"T801","customer_ref":"C008","state":"closed","priority":"normal","followup_on":null,"updated_at":"2026-10-26"},
+  {"ticket_id":"T901","customer_ref":"C009","state":"open","priority":"normal","followup_on":null,"updated_at":"2026-09-25"},
+  {"ticket_id":"T1001","customer_ref":"C010","state":"open","priority":"normal","followup_on":"2026-10-25","updated_at":"2026-10-26"},
+  {"ticket_id":"T-ORPHAN-1","customer_ref":null,"state":"open","priority":"high","followup_on":null,"updated_at":"2026-10-26"},
+  {"ticket_id":"T-ORPHAN-2","customer_ref":"C999","state":"pending","priority":"normal","followup_on":null,"updated_at":"2026-10-26"}
+]

@@ -1,0 +1,13 @@
+{
+  "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "items": [
+    {"demo_crm_key": "CRM-FAKE-01", "demo_crm_label": "模拟医院甲"},
+    {"demo_crm_key": "CRM-FAKE-02", "demo_crm_label": "模拟学校乙"},
+    {"demo_crm_key": "CRM-FAKE-03", "demo_crm_label": "模拟商场丙"},
+    {"demo_crm_key": "CRM-FAKE-04", "demo_crm_label": "模拟未有工单客户丁"},
+    {"demo_crm_key": "CRM-FAKE-05", "demo_crm_label": "模拟状态待核实客户戊"},
+    {"demo_crm_key": "CRM-FAKE-06", "demo_crm_label": "模拟已关闭客户己"}
+  ],
+  "total": 6,
+  "_field_evidence": "items/total outer keys historical only; all item demo_* keys invented for synthetic test"
+}

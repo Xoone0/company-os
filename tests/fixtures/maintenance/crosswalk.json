@@ -1,0 +1,12 @@
+{
+  "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "rule_evidence": "EXPLICIT_SYNTHETIC_CROSSWALK_ONLY",
+  "real_cross_system_customer_link": "UNVERIFIED",
+  "pairs": [
+    {"crm_demo_id": "CRM-FAKE-01", "otobo_demo_ref": "OBO-FAKE-A", "source_note": "fictional_explicit_link"},
+    {"crm_demo_id": "CRM-FAKE-02", "otobo_demo_ref": "OBO-FAKE-B", "source_note": "fictional_explicit_link"},
+    {"crm_demo_id": "CRM-FAKE-03", "otobo_demo_ref": "OBO-FAKE-C", "source_note": "fictional_explicit_link"},
+    {"crm_demo_id": "CRM-FAKE-05", "otobo_demo_ref": "OBO-FAKE-E", "source_note": "fictional_explicit_link"},
+    {"crm_demo_id": "CRM-FAKE-06", "otobo_demo_ref": "OBO-FAKE-F", "source_note": "fictional_explicit_link"}
+  ]
+}

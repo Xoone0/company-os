@@ -1,0 +1,259 @@
+{
+  "source_snapshot": "offline Company OS recovery and maintenance compatibility snapshots",
+  "recovery_head": "f467f9a17ef2ca1fdba8d3ddb9b33fdb68f59ae3",
+  "recovery_ancestry_metadata": [
+    {
+      "commit": "f467f9a17ef2ca1fdba8d3ddb9b33fdb68f59ae3",
+      "parents": "f78a5318d675f70bd1d90a319fcf6819b38b7807",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "f78a5318d675f70bd1d90a319fcf6819b38b7807",
+      "parents": "7861c008bdabcf595ebfe3c36438ae6798e64a88",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "7861c008bdabcf595ebfe3c36438ae6798e64a88",
+      "parents": "cc6193624b64d2b28a69236f7fa5f4e262a994e3",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "cc6193624b64d2b28a69236f7fa5f4e262a994e3",
+      "parents": "91c0799910de5c2cfef6757367111c0d319e64e4",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "91c0799910de5c2cfef6757367111c0d319e64e4",
+      "parents": "68b07a30f8ff401aebcf6ddf2c7062ae20028449",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "68b07a30f8ff401aebcf6ddf2c7062ae20028449",
+      "parents": "ce46888bdf348cc4948cf8d2cf18e3178a4e4293",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "ce46888bdf348cc4948cf8d2cf18e3178a4e4293",
+      "parents": "2404c91a1f38376d834ba6c2df50cc5516a7ca0e",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "2404c91a1f38376d834ba6c2df50cc5516a7ca0e",
+      "parents": "3eaf8689594eecc5b898ff178092dd7e52e5a666",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "3eaf8689594eecc5b898ff178092dd7e52e5a666",
+      "parents": "dd2f2507180ab5ade5700ffaf4ec1425def44a7d",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "dd2f2507180ab5ade5700ffaf4ec1425def44a7d",
+      "parents": "1c3b2dedb4ae20a319ed4fc5646dbf26fc184542",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "1c3b2dedb4ae20a319ed4fc5646dbf26fc184542",
+      "parents": "9a02e9f6bbe0b7360a8f1047c0ee70e9ad3a8a12",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "9a02e9f6bbe0b7360a8f1047c0ee70e9ad3a8a12",
+      "parents": "ffc1ccbe5fbdd5ec819d7b9e22a9bd7f5907c0ad",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "ffc1ccbe5fbdd5ec819d7b9e22a9bd7f5907c0ad",
+      "parents": "10982721b5233a694516781a787eefdb689216b1",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "10982721b5233a694516781a787eefdb689216b1",
+      "parents": "9aec2700f754f3975953cddc247dd4d1c76dbcd0",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "9aec2700f754f3975953cddc247dd4d1c76dbcd0",
+      "parents": "56fa7d7b982de250d0456fd44555e3b1ff8e98fa",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "56fa7d7b982de250d0456fd44555e3b1ff8e98fa",
+      "parents": "440eda79ff982c797be88e59a5564a17f9ed33cb",
+      "date": "2026-10-28"
+    },
+    {
+      "commit": "440eda79ff982c797be88e59a5564a17f9ed33cb",
+      "parents": "",
+      "date": "2026-10-28"
+    }
+  ],
+  "files": [
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "adapters/crm_adapter.py",
+      "source_sha256": "9fe333901de5f36851520ef44e2a23b3a3e5bd9e1796d5d832dfd9ef982d6219",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/adapters/crm_adapter.py",
+      "import_sha256": "9fe333901de5f36851520ef44e2a23b3a3e5bd9e1796d5d832dfd9ef982d6219",
+      "adaptation": "byte-identical",
+      "source_blob": "a5d935c97ec74b58288ed83ceaa161a5b9ca7415"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "adapters/mapping.py",
+      "source_sha256": "d5f684f3f6d79e0eb86f52349e58db9c968aeb691ba1b7d823c40618709ebec5",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/adapters/mapping.py",
+      "import_sha256": "d5f684f3f6d79e0eb86f52349e58db9c968aeb691ba1b7d823c40618709ebec5",
+      "adaptation": "byte-identical",
+      "source_blob": "00a2b02a61c6d2202f04a816b132c425ee9a62be"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "adapters/transport.py",
+      "source_sha256": "093dd8347aba89ca0229de8438f8c8e265006a9f072d7f05b5fae05f7f2b5dad",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/adapters/transport.py",
+      "import_sha256": "093dd8347aba89ca0229de8438f8c8e265006a9f072d7f05b5fae05f7f2b5dad",
+      "adaptation": "byte-identical",
+      "source_blob": "144207ff347aa9b77589a9b9bd4a58c90ec596cc"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "adapters/compat_bridge.py",
+      "source_sha256": "5ee7087dff270d768d0cbff72f7228b10bba74f24490ebb143440af55bb84d2f",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/adapters/compat_bridge.py",
+      "import_sha256": "5ee7087dff270d768d0cbff72f7228b10bba74f24490ebb143440af55bb84d2f",
+      "adaptation": "byte-identical",
+      "source_blob": "8d63e66c4925861a06ac04c3b796e17438b34fea"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "adapters/__init__.py",
+      "source_sha256": "753876e276cdb8ece17585012bac7da8cc70969af9ea2635fbe29a2ff3d7ad3e",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/adapters/__init__.py",
+      "import_sha256": "977ca988bb58819a964c575a5e6922a9b2e373a9098379578913f625bab1e58b",
+      "adaptation": "test layout or package ownership",
+      "source_blob": "21136d682c2c722312a51f0016e4e5a120b1bd08"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "adapters/otobo_adapter.py",
+      "source_sha256": "8903b4a85ad9dd68fa7fd0b0e1973a73faedd002c0b62150393ea6a9720df25a",
+      "repository_path": "projects/P07-after-sales-otobo/modules/otobo-adapter/otobo_adapter.py",
+      "import_sha256": "8903b4a85ad9dd68fa7fd0b0e1973a73faedd002c0b62150393ea6a9720df25a",
+      "adaptation": "byte-identical",
+      "source_blob": "0796cd172cde76b7a383407aead693119d7bb380"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "fixtures/crm_customer_list.json",
+      "source_sha256": "4f3c61d04f4764d4ab61bebfe0d738b71cc768aba2ecdfff04e4257fe35a8178",
+      "repository_path": "tests/fixtures/maintenance/crm_customer_list.json",
+      "import_sha256": "4f3c61d04f4764d4ab61bebfe0d738b71cc768aba2ecdfff04e4257fe35a8178",
+      "adaptation": "byte-identical",
+      "source_blob": "29ed1e9c7e84d9c11c032c22065215f3d8caa393"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "fixtures/mapping.json",
+      "source_sha256": "a63238a49cb5bb39e77008345c4c77353bf67d7931950a52cd6acf5ceeaa28f9",
+      "repository_path": "tests/fixtures/maintenance/mapping.json",
+      "import_sha256": "a63238a49cb5bb39e77008345c4c77353bf67d7931950a52cd6acf5ceeaa28f9",
+      "adaptation": "byte-identical",
+      "source_blob": "14e855153023a6e32caa17caf51c429b0d3fa4ad"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "fixtures/crosswalk.json",
+      "source_sha256": "dabd36151d0dc1c3b093353145f534323cb9046fe4203cdf5eef3eb86b7385d3",
+      "repository_path": "tests/fixtures/maintenance/crosswalk.json",
+      "import_sha256": "dabd36151d0dc1c3b093353145f534323cb9046fe4203cdf5eef3eb86b7385d3",
+      "adaptation": "byte-identical",
+      "source_blob": "76efe432711e3f4b2ba48993a41f162ac5f3c1c3"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "fixtures/otobo_ticket_search.json",
+      "source_sha256": "52481727ae7c796716e63e8394e84360e2bfb336568e27e66a0ca239e062f249",
+      "repository_path": "tests/fixtures/maintenance/otobo_ticket_search.json",
+      "import_sha256": "52481727ae7c796716e63e8394e84360e2bfb336568e27e66a0ca239e062f249",
+      "adaptation": "byte-identical",
+      "source_blob": "181c983bc718f30252c990b37a8fadbf5711156c"
+    },
+    {
+      "source_collection": "integration-prep/source_snapshot",
+      "source_path": "company_maintenance_followup_v0/followup_v0.py",
+      "source_sha256": "7fe363156fe227a382bc1a617097d38ed70a0f19d4495a02348756e4f44281cd",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/compatibility/company_maintenance_followup_v0/followup_v0.py",
+      "import_sha256": "7fe363156fe227a382bc1a617097d38ed70a0f19d4495a02348756e4f44281cd",
+      "adaptation": "byte-identical"
+    },
+    {
+      "source_collection": "integration-prep/source_snapshot",
+      "source_path": "company_maintenance_followup_v0/tests/test_followup_v0.py",
+      "source_sha256": "3708d5a89b038e1d3482ded73c651f800f3ac2422a1ed4db935eb51aed8b02cb",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/compatibility/company_maintenance_followup_v0/tests/test_followup_v0.py",
+      "import_sha256": "3708d5a89b038e1d3482ded73c651f800f3ac2422a1ed4db935eb51aed8b02cb",
+      "adaptation": "byte-identical"
+    },
+    {
+      "source_collection": "integration-prep/source_snapshot",
+      "source_path": "company_maintenance_followup_v0/fixtures/customers.json",
+      "source_sha256": "401f8d30decd19c635fbcb9365ecc928d7a00fa8293da0af9c8ea0713c6dc037",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/compatibility/company_maintenance_followup_v0/fixtures/customers.json",
+      "import_sha256": "401f8d30decd19c635fbcb9365ecc928d7a00fa8293da0af9c8ea0713c6dc037",
+      "adaptation": "byte-identical"
+    },
+    {
+      "source_collection": "integration-prep/source_snapshot",
+      "source_path": "company_maintenance_followup_v0/fixtures/tickets.json",
+      "source_sha256": "44cd52cb38ecd5ec6c2bfa0d64ca2a6abdec399cb3eff42739c750e7cdcb0a6b",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/compatibility/company_maintenance_followup_v0/fixtures/tickets.json",
+      "import_sha256": "44cd52cb38ecd5ec6c2bfa0d64ca2a6abdec399cb3eff42739c750e7cdcb0a6b",
+      "adaptation": "byte-identical"
+    },
+    {
+      "source_collection": "integration-prep/source_snapshot",
+      "source_path": "company_maintenance_offline_compat_v0_1/compat.py",
+      "source_sha256": "180bc2fc525ddfd4dc7125ef7fc5263c1b43a634dfecc0a1a56f9096a2f6a2bc",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/compatibility/company_maintenance_offline_compat_v0_1/compat.py",
+      "import_sha256": "180bc2fc525ddfd4dc7125ef7fc5263c1b43a634dfecc0a1a56f9096a2f6a2bc",
+      "adaptation": "byte-identical"
+    },
+    {
+      "source_collection": "integration-prep/source_snapshot",
+      "source_path": "company_maintenance_offline_compat_v0_1/tests/test_compat.py",
+      "source_sha256": "c1ffc0353dea499f24395fa5a7ab26e5462c6bd8b068c0d578bb0b38d083db89",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/compatibility/company_maintenance_offline_compat_v0_1/tests/test_compat.py",
+      "import_sha256": "96d6cf1de4143f988f25378d0b1381c557e9b9f17ff346a55d00e5bf66d9096e",
+      "adaptation": "test layout or package ownership"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "tests/test_compat_bridge.py",
+      "source_sha256": "ebc941ff98e21358c60cee3bc3811d3e4e9ab0b5744cb413dd0a777036075311",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_compat_bridge.py",
+      "import_sha256": "5748d8ab2f68308e91224901d21fa188353a7686f1f6b4c223099ba4184a0a73",
+      "adaptation": "test layout or package ownership",
+      "source_blob": "6a1ebcea567dfe0ebda8eaf41a1e72ed24eb5843"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "tests/test_recovery_adapters.py",
+      "source_sha256": "4ab43d0092f963daf1c49add70eaf9f5f0c24e23840be0e1b458a42dfc3be1aa",
+      "repository_path": "projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_crm_adapter.py",
+      "import_sha256": "6c43876bac14f08a8156351a7a270276ced2b5d45d24c27499512e9f3eab4ff6",
+      "adaptation": "test layout or package ownership",
+      "source_blob": "87f5ddbffb956bc4aec66f44bf484746472ddb60"
+    },
+    {
+      "source_collection": "offline-recovery",
+      "source_path": "tests/test_recovery_adapters.py",
+      "source_sha256": "4ab43d0092f963daf1c49add70eaf9f5f0c24e23840be0e1b458a42dfc3be1aa",
+      "repository_path": "projects/P07-after-sales-otobo/modules/otobo-adapter/tests/test_otobo_adapter.py",
+      "import_sha256": "b1f3059276c3cab8cca2751a1859ce3fe3820035c6366ad880859b6092487a6b",
+      "adaptation": "test layout or package ownership",
+      "source_blob": "87f5ddbffb956bc4aec66f44bf484746472ddb60"
+    }
+  ],
+  "scope": "Selected bytes and non-sensitive history metadata. The original recovery repository retains full commits/objects locally. No source-of-truth assertion for deployed production."
+}

@@ -1,0 +1,21 @@
+# Proposed references; live integration requires verified pins and authorization.
+contracts:
+  - contract_id: C-TICKET-001
+    repository: company-os
+    provider_project: P07
+    consumer_project: P05
+    contract_path: projects/P07-after-sales-otobo/contracts/ticket-read
+    version: PENDING
+    immutable_revision: PENDING
+    artifact_sha256: PENDING
+    evidence_status: PARTIAL
+    enabled: false
+  - contract_id: C-GOV-001
+    repository: w-ecosystem
+    provider_project: P12
+    contract_path: contracts/task-handoff
+    version: PENDING
+    immutable_revision: PENDING
+    artifact_sha256: PENDING
+    evidence_status: PENDING
+    enabled: false

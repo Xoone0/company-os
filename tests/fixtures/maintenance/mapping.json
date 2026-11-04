@@ -1,0 +1,17 @@
+{
+  "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "mapping_evidence": "SYNTHETIC_TEST_FIELDS_ONLY",
+  "crm_fields": {"customer_id": "demo_crm_key", "customer_name": "demo_crm_label"},
+  "otobo_fields": {
+    "ticket_id": "demo_ticket_key",
+    "otobo_customer_ref": "demo_otobo_customer_key",
+    "state": "demo_ticket_state",
+    "priority": "demo_ticket_priority",
+    "followup_on": "demo_followup_day",
+    "updated_at": "demo_record_update_day"
+  },
+  "local_state_values": {"fake_work_open": "open", "fake_work_waiting": "pending", "fake_work_closed": "closed"},
+  "local_priority_values": {"fake_level_urgent": "high", "fake_level_normal": "normal", "fake_level_low": "low"},
+  "real_api_field_mapping": "UNVERIFIED",
+  "real_api_enum_mapping": "UNVERIFIED"
+}
