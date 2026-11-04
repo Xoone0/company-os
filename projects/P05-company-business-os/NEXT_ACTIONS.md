@@ -1,5 +1,10 @@
 # P05 下一项工作
 
-先从仓库根运行 `python -B tools/check_offline.py`，记录输入 SHA 和 P05 三组测试结果。下一项可执行任务是对 `adapters/crm_adapter.py`、`adapters/compat_bridge.py` 与 `compatibility/` 的合成数据流制作字段责任表，区分“源 schema 约束”“离线兼容推导”“待 owner 确认”。验收时每行应能定位到现有断言，遇到无法核验的生产含义写 UNKNOWN。
+字段责任表已完成，见 [docs/FIELD_RESPONSIBILITY.md](docs/FIELD_RESPONSIBILITY.md)。下一项可执行任务按顺序：
 
-产物留在本项目 docs，交给熟悉契约的另一 Agent 复核。部署与持久化信息在资料权利人提供授权摘要后补录。
+1. 交给熟悉契约的另一 Agent 复核字段责任表。先从仓库根运行 `python -B tools/check_offline.py`，抽查每行断言，并核对第 8 节的发现。
+2. 由 owner 决定第 10 节的待确认事项。第 8 节的发现 1、2 在接入真实 CRM 前必须处理。
+3. 为第 9 节缺少断言的失败路径补合成测试。这项可以离线执行，不依赖 owner。
+4. 与 P07 对齐候选 C-TICKET-001 数据边界，见 BACKLOG 第 2 项。
+
+部署与持久化信息在资料权利人提供授权摘要后补录。
