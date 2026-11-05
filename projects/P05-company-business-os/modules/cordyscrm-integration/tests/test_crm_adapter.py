@@ -122,4 +122,18 @@ class CRMAdapterTests(unittest.TestCase):
             require_verified("otobo", "customer_ref")
         require_verified("crm", "id")
 
+    def test_23_s9_1_list_request_rejects_current_below_one(self):
+        """第 9 节第 1 条：current 小于 1 时拒绝，等于 1 时接受。"""
+        for current in (0, -1):
+            with self.subTest(current=current):
+                with self.assertRaisesRegex(ContractDriftError, "must be positive"):
+                    CordysCRMAdapter().list_request(current, 20)
+        self.assertEqual(CordysCRMAdapter().list_request(1, 20)["json"]["current"], 1)
 
+    def test_24_s9_1_list_request_rejects_page_size_below_one(self):
+        """第 9 节第 1 条：pageSize 小于 1 时拒绝，等于 1 时接受。"""
+        for page_size in (0, -1):
+            with self.subTest(page_size=page_size):
+                with self.assertRaisesRegex(ContractDriftError, "must be positive"):
+                    CordysCRMAdapter().list_request(1, page_size)
+        self.assertEqual(CordysCRMAdapter().list_request(1, 1)["json"]["pageSize"], 1)

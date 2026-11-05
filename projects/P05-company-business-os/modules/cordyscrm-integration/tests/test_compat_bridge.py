@@ -132,6 +132,23 @@ class BridgeIntegrationTests(unittest.TestCase):
         r = self.report()
         self.assertEqual(len(r.customers), 6)
 
+    def test_13_s9_2_bridge_rejects_non_customer_page(self):
+        """第 9 节第 2 条：桥接层拒绝非 CustomerPage 输入。"""
+        raw = {"list": [{"id": "CRM-FAKE-01"}], "total": 1}
+        with self.assertRaisesRegex(TypeError, "normalized CustomerPage"):
+            crm_page_to_compat_payload(raw)
+
+    def test_14_s9_2_bridge_mapping_rejects_unmarked_mapping(self):
+        """第 9 节第 2 条：桥接层拒绝没有合成标记或标记不符的映射。"""
+        missing = copy.deepcopy(self.mapping)
+        missing.pop("_fixture_marker")
+        wrong = copy.deepcopy(self.mapping)
+        wrong["_fixture_marker"] = "NOT_THE_SYNTHETIC_MARKER"
+        for cfg in (missing, wrong):
+            with self.subTest(marker=cfg.get("_fixture_marker")):
+                with self.assertRaisesRegex(ValueError, "marked synthetic"):
+                    bridge_mapping(cfg)
+
 
 if __name__ == "__main__":
     unittest.main()

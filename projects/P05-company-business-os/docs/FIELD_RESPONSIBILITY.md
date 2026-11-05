@@ -4,6 +4,7 @@
 - 输入版本：company-os `cdbe079`
 - 状态：待复核。本表由 Claude 编写，需要熟悉契约的另一 Agent 复核。
 - 依据：现有代码、测试和合成样例。本表不证明任何生产行为。
+- 断言补充：2026-11-04 在输入 `f245687` 上为第 9 节的失败路径补了测试，只加测试，未改产品代码。
 
 ## 数据流
 
@@ -42,7 +43,7 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 |---|---|---|---|---|---|
 |`POST /account/page`|源 schema|列表请求路径|—|CRM#01|UNKNOWN|
 |`GET /account/get/{id}`|源 schema|详情请求路径，id 做 URL 编码|空 id 抛 `ContractDriftError`|CRM#02、CRM#03|UNKNOWN|
-|`current`、`pageSize`|源 schema|写入请求体|小于 1 时抛错，无断言，见缺口 1|CRM#01|UNKNOWN|
+|`current`、`pageSize`|源 schema|写入请求体|小于 1 时抛 `ContractDriftError`|CRM#01、CRM#23、CRM#24|UNKNOWN|
 |`keyword`|待 owner|有值时写入请求体。`mapping.py` 没有登记此字段|—|CRM#01|UNKNOWN|
 |`CSRF-TOKEN`、`X-AUTH-TOKEN`|源 schema|只声明请求头名称，值为占位符，代码不含凭据|—|CRM#01、CRM#11|认证方式 UNKNOWN|
 |网络访问|离线推导|默认 `OfflineTransport` 拒绝所有请求|抛 `OfflineNetworkDisabled`|CRM#12|不适用|
@@ -66,8 +67,8 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 
 |字段|分类|责任与行为|失败行为|断言|生产含义|
 |---|---|---|---|---|---|
-|`id`→`items[].id`、`name`→`items[].name`|离线推导|把规范化页面转成兼容层输入，`name` 保持 `None`|非 `CustomerPage` 时抛错，无断言，见缺口 2|BR#01、BR#07|UNKNOWN|
-|`crm_fields`|离线推导|把合成映射的 CRM 字段换成 `id`、`name`，其余映射不变|未标记的映射抛错，无断言，见缺口 2|BR#02|UNKNOWN|
+|`id`→`items[].id`、`name`→`items[].name`|离线推导|把规范化页面转成兼容层输入，`name` 保持 `None`|非 `CustomerPage` 时抛 `TypeError`|BR#01、BR#07、BR#13|UNKNOWN|
+|`crm_fields`|离线推导|把合成映射的 CRM 字段换成 `id`、`name`，其余映射不变|未标记的映射抛 `ValueError`|BR#02、BR#14|UNKNOWN|
 |`_fixture_marker`|离线推导|桥接层给输出加合成标记|—|BR#01|**见发现 2**|
 |`total`|离线推导|原样传递|—|BR#01|**见发现 1**|
 
@@ -79,7 +80,7 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 |`error`（信封）|离线推导|上游报错时不生成业务报告|抛 `OfflineContractError`|CP#14、CP#15|真实错误形态 UNKNOWN|
 |`items`、`total`|离线推导|`total` 必须是整数且不小于行数|抛 `OfflineContractError`|CP#01、CP#17|UNKNOWN|
 |`customer_id`|离线推导|必填|抛 `OfflineContractError`|CP#01、CP#18|UNKNOWN|
-|`customer_name`|离线推导|可选，缺失保持 `None`|非字符串时抛错，无断言，见缺口 3|CP#01、BR#07|UNKNOWN|
+|`customer_name`|离线推导|可选，缺失保持 `None`|非字符串时抛 `OfflineContractError`|CP#01、BR#07、CP#25|UNKNOWN|
 
 ## 5. 映射配置与客户对应表（`compat.py`）
 
@@ -133,19 +134,25 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 5. **纯空白的客户名不算缺失。** 实测 `name` 为三个空格时一路保留到报告，不显示「[未提供名称]」。
 6. **详情接口没有接入流程。** `detail_request` 和 `normalize_detail_response` 存在，但适配器没有调用它们的方法，维保流程只使用列表。
 
-## 9. 缺少断言的失败路径
+## 9. 失败路径的断言覆盖
 
-下列行为已用合成数据实测，确实如描述那样失败，但现有测试没有覆盖。
+下列失败路径原先没有断言，现在都有合成测试。测试名中的 `s9_N` 对应本节第 N 条。
 
-1. `list_request` 的 `current` 或 `pageSize` 小于 1。
-2. 桥接层拒绝非 `CustomerPage` 输入和未标记的映射。
-3. 兼容层拒绝非字符串的可选字段。
-4. 兼容层拒绝重复的 CRM 客户 ID 和占用保留前缀的客户 ID。
-5. 对应表的 `rule_evidence`、`source_note` 不符，或者指向不存在的 CRM 客户。
-6. 映射配置的目标状态或优先级不在本地词表内。
-7. 引擎对未来更新时间的处理，以及 14 天阈值的边界。实测 14 天为 P2，15 天为待人工核实。
+|条|失败路径|覆盖测试|
+|---|---|---|
+|1|`list_request` 的 `current` 或 `pageSize` 小于 1|CRM#23、CRM#24|
+|2|桥接层拒绝非 `CustomerPage` 输入和未标记的映射|BR#13、BR#14|
+|3|兼容层拒绝非字符串的可选字段|CP#25、CP#26|
+|4|兼容层拒绝重复的 CRM 客户 ID 和占用保留前缀的客户 ID|CP#27、CP#28|
+|5|对应表的 `rule_evidence`、`source_note` 不符，或者指向不存在的 CRM 客户|CP#29、CP#30、CP#31|
+|6|映射配置的目标状态或优先级不在本地词表内|CP#32、CP#33|
+|7|引擎对未来更新时间的处理，以及 14 天阈值的边界。14 天为 P2，15 天为待人工核实|FU#19、FU#20、FU#21、FU#22|
 
-引擎的「工单标识缺失」分支经兼容层无法到达（CP#20 已提前拒绝），只有直接调用引擎才会触发，现有测试也没有覆盖。
+引擎的「工单标识缺失」分支经兼容层无法到达（CP#20 已提前拒绝），只有直接调用引擎才会触发。这个分支由 FU#23 覆盖。
+
+**核对结果**　实际行为与本节描述一致，没有需要记录的差异。
+
+**测试有效性**　在一次性副本里逐项破坏对应检查，共 25 处，每处都让目标测试失败。这项核对不改变产品代码，脚本未提交。
 
 ## 10. 待 owner 确认
 

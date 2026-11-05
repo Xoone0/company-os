@@ -140,5 +140,46 @@ class FollowupTest(unittest.TestCase):
         self.assertEqual([r["priority"] for r in rows1[:2]], ["P1-优先联系"]*2)
         self.assertEqual(len(rows1), 10)
 
+    def test_19_s9_7_future_updated_at_needs_review(self):
+        """第 9 节第 7 条：更新时间晚于基准日时转人工核实。"""
+        t = [{"ticket_id":"T001","customer_ref":"C001","state":"open","priority":"normal","followup_on":"2026-10-29","updated_at":"2026-10-28"}]
+        rows, _ = run(CUSTOMERS[:1], t)
+        self.assertEqual(rows["C001"]["priority"], "待人工核实")
+        self.assertIn("T001 数据更新时间位于未来", rows["C001"]["review_needed"])
+
+    def test_20_s9_7_updated_on_as_of_day_is_not_future(self):
+        """第 9 节第 7 条：更新时间等于基准日时不算未来。"""
+        t = [{"ticket_id":"T001","customer_ref":"C001","state":"open","priority":"normal","followup_on":"2026-10-29","updated_at":"2026-10-27"}]
+        rows, _ = run(CUSTOMERS[:1], t)
+        self.assertEqual(rows["C001"]["priority"], "P2-正常跟进")
+        self.assertNotIn("位于未来", rows["C001"]["review_needed"])
+
+    def test_21_s9_7_fourteen_days_old_is_still_p2(self):
+        """第 9 节第 7 条：14 天阈值的边界，正好 14 天时为 P2。"""
+        t = [{"ticket_id":"T001","customer_ref":"C001","state":"open","priority":"normal","followup_on":"2026-10-29","updated_at":"2026-10-13"}]
+        rows, _ = run(CUSTOMERS[:1], t)
+        self.assertEqual(rows["C001"]["priority"], "P2-正常跟进")
+        self.assertNotIn("数据较旧", rows["C001"]["review_needed"])
+
+    def test_22_s9_7_fifteen_days_old_needs_review(self):
+        """第 9 节第 7 条：14 天阈值的边界，15 天时转人工核实。"""
+        t = [{"ticket_id":"T001","customer_ref":"C001","state":"open","priority":"normal","followup_on":"2026-10-29","updated_at":"2026-10-12"}]
+        rows, _ = run(CUSTOMERS[:1], t)
+        self.assertEqual(rows["C001"]["priority"], "待人工核实")
+        self.assertIn("T001 数据较旧", rows["C001"]["review_needed"])
+
+    def test_23_s9_engine_note_missing_ticket_id_goes_to_unmatched(self):
+        """第 9 节末段：引擎的「工单标识缺失」分支，只有直接调用引擎才会触发。"""
+        for ticket_id in (None, "", "   ", 7):
+            with self.subTest(ticket_id=ticket_id):
+                t = [{"ticket_id":ticket_id,"customer_ref":"C001","state":"open","priority":"high","followup_on":"2026-10-29","updated_at":"2026-10-26"}]
+                rows, unmatched = run(CUSTOMERS[:1], t)
+                self.assertEqual(unmatched, [{"input_index":0,"ticket_id":"[MISSING]","customer_ref":"C001","reason":"工单标识缺失"}])
+                self.assertEqual(rows["C001"]["ticket_evidence"], "无已关联工单")
+                self.assertEqual(rows["C001"]["priority"], "待人工核实")
+        _, unmatched = run(CUSTOMERS[:1], [{"state":"open"}])
+        self.assertEqual(unmatched, [{"input_index":0,"ticket_id":"[MISSING]","customer_ref":"[MISSING]","reason":"工单标识缺失"}])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
