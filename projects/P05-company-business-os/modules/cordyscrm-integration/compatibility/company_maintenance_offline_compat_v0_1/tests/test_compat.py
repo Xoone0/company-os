@@ -193,6 +193,73 @@ class OfflineCompatibilityTests(unittest.TestCase):
         self.assertEqual(next(x for x in r.rows if x["customer_id"]=="CRM-FAKE-01")["priority"],"待人工核实")
         self.assertTrue(any(w["kind"]=="priority_unknown" for w in r.warnings))
 
+    def test_25_s9_3_non_string_crm_name_rejected(self):
+        """第 9 节第 3 条：CRM 可选字段不是字符串时拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[0]["items"][0]["demo_crm_label"]=123
+        with self.assertRaisesRegex(OfflineContractError,"CRM row 0: source field 'demo_crm_label' must be a string or null"):
+            self.calc(a)
+
+    def test_26_s9_3_non_string_otobo_optional_fields_rejected(self):
+        """第 9 节第 3 条：OTOBO 可选字段不是字符串时拒绝。"""
+        for field in ("demo_otobo_customer_key", "demo_ticket_state", "demo_ticket_priority",
+                      "demo_followup_day", "demo_record_update_day"):
+            with self.subTest(field=field):
+                a=list(copy.deepcopy(docs()))
+                a[1]["demo_ticket_records"][0][field]=123
+                with self.assertRaisesRegex(OfflineContractError,f"OTOBO row 0: source field '{field}' must be a string or null"):
+                    self.calc(a)
+
+    def test_27_s9_4_duplicate_crm_customer_id_rejected(self):
+        """第 9 节第 4 条：重复的 CRM 客户 ID 被兼容层拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[0]["items"].append(copy.deepcopy(a[0]["items"][0]))
+        a[0]["total"]=len(a[0]["items"])
+        with self.assertRaisesRegex(OfflineContractError,"duplicate customer ID 'CRM-FAKE-01'"):
+            self.calc(a)
+
+    def test_28_s9_4_reserved_prefix_customer_id_rejected(self):
+        """第 9 节第 4 条：占用保留前缀的客户 ID 被兼容层拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[0]["items"][0]["demo_crm_key"]=UNKNOWN_CUSTOMER_PREFIX+"OBO-FAKE-A"
+        with self.assertRaisesRegex(OfflineContractError,"reserved unmapped marker"):
+            self.calc(a)
+
+    def test_29_s9_5_crosswalk_rule_evidence_mismatch_rejected(self):
+        """第 9 节第 5 条：对应表的 rule_evidence 不符时拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[3]["rule_evidence"]="REAL_CUSTOMER_LINK_CLAIMED"
+        with self.assertRaisesRegex(OfflineContractError,"no approved mapping evidence"):
+            self.calc(a)
+
+    def test_30_s9_5_crosswalk_source_note_mismatch_rejected(self):
+        """第 9 节第 5 条：对应表某行的 source_note 不符时拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[3]["pairs"][1]["source_note"]="claimed_real_link"
+        with self.assertRaisesRegex(OfflineContractError,"crosswalk row 1: unsupported/non-synthetic link"):
+            self.calc(a)
+
+    def test_31_s9_5_crosswalk_unknown_crm_customer_rejected(self):
+        """第 9 节第 5 条：对应表指向不存在的 CRM 客户时拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[3]["pairs"].append({"crm_demo_id":"CRM-FAKE-NOT-LISTED", "otobo_demo_ref":"OBO-FAKE-Z", "source_note":"fictional_explicit_link"})
+        with self.assertRaisesRegex(OfflineContractError,"CRM customer 'CRM-FAKE-NOT-LISTED' missing"):
+            self.calc(a)
+
+    def test_32_s9_6_mapping_target_state_outside_vocabulary_rejected(self):
+        """第 9 节第 6 条：映射的目标状态不在本地词表内时拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[2]["local_state_values"]["fake_work_open"]="resolved"
+        with self.assertRaisesRegex(OfflineContractError,"invalid target state or priority"):
+            self.calc(a)
+
+    def test_33_s9_6_mapping_target_priority_outside_vocabulary_rejected(self):
+        """第 9 节第 6 条：映射的目标优先级不在本地词表内时拒绝。"""
+        a=list(copy.deepcopy(docs()))
+        a[2]["local_priority_values"]["fake_level_urgent"]="critical"
+        with self.assertRaisesRegex(OfflineContractError,"invalid target state or priority"):
+            self.calc(a)
+
 
 if __name__ == "__main__":
     unittest.main()
