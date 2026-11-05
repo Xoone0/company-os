@@ -5,6 +5,7 @@
 - 状态：待复核。本表由 Claude 编写，需要熟悉契约的另一 Agent 复核。
 - 依据：现有代码、测试和合成样例。本表不证明任何生产行为。
 - 断言补充：2026-11-04 在输入 `f245687` 上为第 9 节的失败路径补了测试，只加测试，未改产品代码。
+- 代码修复：2026-11-04 在输入 `0025c5f` 上按 owner 决定修复发现 1、2。
 
 ## 数据流
 
@@ -47,6 +48,7 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 |`keyword`|待 owner|有值时写入请求体。`mapping.py` 没有登记此字段|—|CRM#01|UNKNOWN|
 |`CSRF-TOKEN`、`X-AUTH-TOKEN`|源 schema|只声明请求头名称，值为占位符，代码不含凭据|—|CRM#01、CRM#11|认证方式 UNKNOWN|
 |网络访问|离线推导|默认 `OfflineTransport` 拒绝所有请求|抛 `OfflineNetworkDisabled`|CRM#12|不适用|
+|全量读取|离线推导|`list_all_customers` 逐页请求，直到累计条数等于 `total`。页数上限默认 500|`total` 变化、跨页重复 id、读够前遇到空页、累计超过 `total`、超过页数上限都抛 `IncompleteCustomerListError`，不返回部分结果|CRM#25、CRM#28、CRM#29、CRM#31、CRM#32、CRM#34|真实分页行为和单页上限 UNKNOWN|
 
 ## 2. CRM 响应规范化（`crm_adapter.py`）
 
@@ -69,8 +71,30 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 |---|---|---|---|---|---|
 |`id`→`items[].id`、`name`→`items[].name`|离线推导|把规范化页面转成兼容层输入，`name` 保持 `None`|非 `CustomerPage` 时抛 `TypeError`|BR#01、BR#07、BR#13|UNKNOWN|
 |`crm_fields`|离线推导|把合成映射的 CRM 字段换成 `id`、`name`，其余映射不变|未标记的映射抛 `ValueError`|BR#02、BR#14|UNKNOWN|
-|`_fixture_marker`|离线推导|桥接层给输出加合成标记|—|BR#01|**见发现 2**|
-|`total`|离线推导|原样传递|—|BR#01|**见发现 1**|
+|`_fixture_marker`|离线推导|只给来源明确的页面加合成标记，见下方「来源标记」|其他来源抛 `NonSyntheticSourceError`|BR#01、BR#15、BR#16|只限离线，见发现 2|
+|`total`|离线推导|必须等于条目数才能进入桥接，然后原样传递|不相等时抛 `IncompleteCustomerListError`|BR#01、BR#17|真实分页行为 UNKNOWN，见发现 1|
+|`CustomerPage.source`|离线推导|记录页面来源，桥接层据此决定能否加合成标记，见下方「来源标记」|`unverified` 或未知取值不能进入桥接|CRM#38、CRM#39、CRM#40、CRM#41、BR#15、BR#16|只限离线|
+
+### 来源标记
+
+桥接层不再给任何输入都加合成标记，而是看 `CustomerPage.source`。
+
+|`source`|何时设置|能否进入桥接|
+|---|---|---|
+|`synthetic_fixture`|`normalize_list_response` 看到响应里的 `_fixture_marker` 完全等于合成标记|能|
+|`offline_transport`|`list_customers` 或 `list_all_customers` 经 `OfflineTransport`、`MockTransport` 读取|能|
+|`unverified`|其他所有情况，包括默认值|不能，抛 `NonSyntheticSourceError`|
+
+规则：
+
+- 经 transport 读取时，来源只由 transport 类型决定，响应体里的标记不起作用。
+- transport 类型按精确类型判断。子类和自称离线的 transport 都算 `unverified`。
+
+限制：
+
+- 这是防止误用的约束，不是防伪机制。调用方仍可以手工构造带 `source` 的 `CustomerPage`，或者把真实数据放进 `MockTransport`。它挡住的是真实 transport 的数据进入合成报告。
+- 直接给兼容层传 JSON 时，仍然只检查 `_fixture_marker`。
+- 接入真实 CRM 后，这条路径会拒绝数据，这是预期行为。真实数据路径要另立任务设计。
 
 ## 4. 兼容层 CRM 输入（`compat.py`）
 
@@ -125,10 +149,16 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 
 ## 8. 发现
 
-代码行为都用合成数据实测过。除特别说明外，都没有现成断言保护。本任务没有修改代码。
+代码行为都用合成数据实测过。发现 1、2 已按 owner 决定离线修复，发现 3 至 6 没有修改，也没有现成断言保护。
 
-1. **多页客户被静默截断（风险最高）。** `list_customers` 只取一页，桥接层又丢弃 `current`、`pageSize`，兼容层只要求 `total` 不小于行数。实测 `total` 为 100、页内 2 条时，报告只有 2 行，也没有任何关于分页的告警。接到真实 CRM 后，报告会漏客户，看起来却完全正常。
-2. **合成标记不能证明数据是合成的。** `crm_page_to_compat_payload` 给任何 `CustomerPage` 都加上 `COMPANY_OS_SYNTHETIC_ONLY_V0`，所以兼容层的标记检查对桥接输入没有作用，真实客户数据也能通过，报告的 `provenance` 仍写 `synthetic:CRM/…`。BR#01 断言了加标记这一行为，但没有覆盖这个后果。
+1. **多页客户被静默截断（已离线修复）。** 原来 `list_customers` 只取一页，桥接层又丢弃 `current`、`pageSize`，兼容层只要求 `total` 不小于行数。实测 `total` 为 100、页内 2 条时，报告只有 2 行，也没有任何关于分页的告警。
+   - 修复：新增 `list_all_customers`，逐页读取到累计条数等于 `total`。维保流程改用 `build_report_from_crm`，它调用这个方法。桥接层也拒绝条数不等于 `total` 的页面，所以单页读取不能再生成半份报告。
+   - 测试：`test_25_reads_every_page_in_order`、`test_28_total_change_is_rejected`、`test_29_duplicate_id_across_pages_is_rejected`、`test_30_server_repeating_first_page_is_rejected`、`test_31_empty_page_before_total_is_rejected`、`test_32_page_limit_is_rejected`、`test_34_more_rows_than_total_is_rejected`（`test_crm_adapter.py`），`test_17_bridge_rejects_incomplete_page`、`test_18_report_from_crm_covers_all_pages`、`test_19_report_from_crm_gives_no_report_when_list_is_incomplete`（`test_compat_bridge.py`）。
+   - 限制：只用合成数据验证过。真实 CRM 的分页行为 UNKNOWN，比如翻页期间数据变动时 `total` 变化会让整次读取失败。
+2. **合成标记不能证明数据是合成的（已离线修复）。** 原来 `crm_page_to_compat_payload` 给任何 `CustomerPage` 都加上 `COMPANY_OS_SYNTHETIC_ONLY_V0`，所以兼容层的标记检查对桥接输入没有作用，真实客户数据也能通过，报告的 `provenance` 仍写 `synthetic:CRM/…`。
+   - 修复：`CustomerPage` 新增 `source`，桥接层只接受合成夹具和离线传输这两种来源，其他来源抛 `NonSyntheticSourceError`。设计见第 3 节「来源标记」。
+   - 测试：`test_38_normalize_marks_fixture_only_with_exact_marker`、`test_40_other_transport_is_unverified_despite_marker`、`test_41_transport_subclass_is_not_trusted`（`test_crm_adapter.py`），`test_15_bridge_rejects_unverified_source`、`test_16_bridge_rejects_unknown_source_label`、`test_21_report_from_crm_refuses_non_offline_transport`（`test_compat_bridge.py`）。
+   - 限制：这是防止误用的约束，不是防伪机制，见「来源标记」。
 3. **带时间的日期会全部转人工。** `_date` 只接受 `YYYY-MM-DD`。实测 `2026-10-26 12:00:00` 被当作「更新时间缺失/无效」，跟进日期同理。这个失败方向是安全的，但如果真实工单带时分秒，所有客户都会变成待人工核实。真实格式 UNKNOWN。
 4. **HTTP 错误被归类为契约漂移。** 实测 503 抛 `ContractDriftError`，调用方无法区分服务暂不可用和接口真的变了。CRM#13 只断言了 500 的情况。
 5. **纯空白的客户名不算缺失。** 实测 `name` 为三个空格时一路保留到报告，不显示「[未提供名称]」。
@@ -156,8 +186,8 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 
 ## 10. 待 owner 确认
 
-1. CRM 的真实分页行为，以及报告是否必须覆盖全部客户（发现 1）。
-2. 桥接路径接入真实数据前，如何区分合成数据和真实数据（发现 2）。
+1. owner 已决定报告必须覆盖全部客户（2026-11-04）。CRM 的真实分页行为、单页上限，以及 500 页的上限是否合适，仍待确认。
+2. 桥接层现在拒绝非合成来源（发现 2）。接入真实 CRM 时，真实数据路径和报告的 `provenance` 写法要另立任务确定。
 3. 真实工单的状态、优先级枚举和时间格式，由 P07 通过 C-TICKET-001 确认。
 4. 客户对应表的来源和维护人。
 5. 14 天阈值、P1/P2/P3 规则是否符合业务要求。

@@ -9,13 +9,15 @@ import importlib.util
 import json
 import sys
 import unittest
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from adapters import (ContractDriftError, CordysCRMAdapter,
-                      build_report_from_adapter, bridge_mapping,
+from adapters import (ContractDriftError, CordysCRMAdapter, IncompleteCustomerListError,
+                      MockTransport, NonSyntheticSourceError, Response,
+                      build_report_from_adapter, build_report_from_crm, bridge_mapping,
                       crm_page_to_compat_payload)
 
 COMPAT_SRC = ROOT / "compatibility" / "company_maintenance_offline_compat_v0_1"
@@ -40,6 +42,7 @@ def actual_page(crm_fixture: dict):
     rows = [{"id": x["demo_crm_key"], "name": x.get("demo_crm_label")}
             for x in crm_fixture["items"]]
     return CordysCRMAdapter().normalize_list_response({
+        "_fixture_marker": crm_fixture["_fixture_marker"],
         "list": rows, "total": crm_fixture["total"], "current": 1, "pageSize": 6,
     })
 
@@ -99,7 +102,8 @@ class BridgeIntegrationTests(unittest.TestCase):
 
     def test_07_missing_name_is_preserved_as_none(self):
         rows = [{"id": "CRM-1"}]
-        page = CordysCRMAdapter().normalize_list_response({"list": rows, "total": 1})
+        page = CordysCRMAdapter().normalize_list_response({
+            "_fixture_marker": self.crm["_fixture_marker"], "list": rows, "total": 1})
         payload = crm_page_to_compat_payload(page)
         self.assertIsNone(payload["items"][0]["name"])
         cw = copy.deepcopy(self.crosswalk)
@@ -148,6 +152,64 @@ class BridgeIntegrationTests(unittest.TestCase):
             with self.subTest(marker=cfg.get("_fixture_marker")):
                 with self.assertRaisesRegex(ValueError, "marked synthetic"):
                     bridge_mapping(cfg)
+
+    def crm_rows(self):
+        return [{"id": x["demo_crm_key"], "name": x.get("demo_crm_label")} for x in self.crm["items"]]
+
+    def paged_adapter(self, size=2, total=None):
+        all_rows = self.crm_rows()
+        def respond(body):
+            start = (body["current"] - 1) * size
+            return {"list": all_rows[start:start + size], "total": len(all_rows) if total is None else total}
+        return CordysCRMAdapter(MockTransport({("POST", "/account/page"): respond}))
+
+    def report_from_crm(self, adapter, **kwargs):
+        return build_report_from_crm(adapter, self.otobo, self.mapping, self.crosswalk, self.compat,
+                                     self.engine, date(2026, 10, 27), **kwargs)
+
+    def test_15_bridge_rejects_unverified_source(self):
+        page = CordysCRMAdapter().normalize_list_response({"list": [{"id": "CRM-1"}], "total": 1})
+        self.assertEqual(page.source, "unverified")
+        with self.assertRaisesRegex(NonSyntheticSourceError, "unverified"):
+            crm_page_to_compat_payload(page)
+        with self.assertRaisesRegex(NonSyntheticSourceError, "unverified"):
+            self.report(page=page)
+
+    def test_16_bridge_rejects_unknown_source_label(self):
+        page = replace(self.page, source="production")
+        with self.assertRaisesRegex(NonSyntheticSourceError, "production"):
+            crm_page_to_compat_payload(page)
+
+    def test_17_bridge_rejects_incomplete_page(self):
+        page = replace(self.page, total=100)
+        with self.assertRaisesRegex(IncompleteCustomerListError, "6 of 100"):
+            crm_page_to_compat_payload(page)
+        with self.assertRaisesRegex(IncompleteCustomerListError, "6 of 100"):
+            self.report(page=page)
+
+    def test_18_report_from_crm_covers_all_pages(self):
+        adapter = self.paged_adapter(size=2)
+        r = self.report_from_crm(adapter, page_size=2)
+        self.assertEqual(len(adapter.transport.calls), 3)
+        self.assertEqual(len(r.customers), 6)
+        self.assertEqual(len(r.rows), 6)
+        self.assertEqual(r.rows, self.report().rows)
+
+    def test_19_report_from_crm_gives_no_report_when_list_is_incomplete(self):
+        with self.assertRaisesRegex(IncompleteCustomerListError, "empty page 4 after 6 of 7"):
+            self.report_from_crm(self.paged_adapter(size=2, total=7), page_size=2)
+
+    def test_20_report_from_crm_passes_page_limit(self):
+        with self.assertRaisesRegex(IncompleteCustomerListError, "page limit 2"):
+            self.report_from_crm(self.paged_adapter(size=2), page_size=2, max_pages=2)
+
+    def test_21_report_from_crm_refuses_non_offline_transport(self):
+        class OtherTransport:
+            def request(self, method, path, *, json_body=None, headers=None):
+                return Response(200, {"_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+                                      "list": [{"id": "CRM-FAKE-01"}], "total": 1})
+        with self.assertRaisesRegex(NonSyntheticSourceError, "unverified"):
+            self.report_from_crm(CordysCRMAdapter(OtherTransport()))
 
 
 if __name__ == "__main__":

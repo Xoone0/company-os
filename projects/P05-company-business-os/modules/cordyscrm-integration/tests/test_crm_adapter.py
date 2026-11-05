@@ -12,8 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from adapters import (ContractDriftError, CordysCRMAdapter, MockTransport, OfflineNetworkDisabled, OfflineTransport, Response, UnverifiedFieldError, require_verified)
-from adapters.crm_adapter import AUTH_HEADER_NAMES
+from adapters import (ContractDriftError, CordysCRMAdapter, IncompleteCustomerListError, MockTransport, OfflineNetworkDisabled, OfflineTransport, Response, UnverifiedFieldError, require_verified)
+from adapters.crm_adapter import (AUTH_HEADER_NAMES, SOURCE_OFFLINE_TRANSPORT, SOURCE_SYNTHETIC_FIXTURE,
+                                  SOURCE_UNVERIFIED, SYNTHETIC_MARKER)
 
 
 def load_fixture(name: str) -> dict:
@@ -137,3 +138,129 @@ class CRMAdapterTests(unittest.TestCase):
                 with self.assertRaisesRegex(ContractDriftError, "must be positive"):
                     CordysCRMAdapter().list_request(1, page_size)
         self.assertEqual(CordysCRMAdapter().list_request(1, 1)["json"]["pageSize"], 1)
+
+
+def paged_transport(pages: list[dict]) -> MockTransport:
+    """Serve synthetic list responses by requested page; unknown pages come back empty."""
+    def respond(body):
+        index = body["current"] - 1
+        return pages[index] if index < len(pages) else {"list": [], "total": pages[0]["total"]}
+    return MockTransport({("POST", "/account/page"): respond})
+
+
+def rows(*ids: str) -> list[dict]:
+    return [{"id": cid, "name": f"模拟客户{cid}"} for cid in ids]
+
+
+class SelfDeclaredTransport:
+    """Stands in for any non-offline transport; it only returns synthetic rows."""
+    data_origin = "offline_transport"
+
+    def request(self, method, path, *, json_body=None, headers=None):
+        return Response(200, {"_fixture_marker": SYNTHETIC_MARKER, "list": rows("S1"), "total": 1})
+
+
+class MockTransportSubclass(MockTransport):
+    pass
+
+
+class ListAllCustomersTests(unittest.TestCase):
+    def test_25_reads_every_page_in_order(self):
+        mt = paged_transport([{"list": rows("A", "B"), "total": 5}, {"list": rows("C", "D"), "total": 5},
+                              {"list": rows("E"), "total": 5}])
+        page = CordysCRMAdapter(mt).list_all_customers(page_size=2)
+        self.assertEqual([c.id for c in page.items], ["A", "B", "C", "D", "E"])
+        self.assertEqual(page.total, 5)
+        self.assertEqual([c["json"]["current"] for c in mt.calls], [1, 2, 3])
+        self.assertEqual({c["json"]["pageSize"] for c in mt.calls}, {2})
+
+    def test_26_stops_when_first_page_is_complete(self):
+        mt = paged_transport([{"list": rows("A", "B"), "total": 2}])
+        page = CordysCRMAdapter(mt).list_all_customers(page_size=20)
+        self.assertEqual(len(page.items), 2)
+        self.assertEqual(len(mt.calls), 1)
+
+    def test_27_empty_customer_list_is_complete(self):
+        mt = paged_transport([{"list": [], "total": 0}])
+        page = CordysCRMAdapter(mt).list_all_customers()
+        self.assertEqual((page.items, page.total), ([], 0))
+        self.assertEqual(len(mt.calls), 1)
+
+    def test_28_total_change_is_rejected(self):
+        mt = paged_transport([{"list": rows("A", "B"), "total": 3}, {"list": rows("C"), "total": 4}])
+        with self.assertRaisesRegex(IncompleteCustomerListError, "total changed from 3 to 4 on page 2"):
+            CordysCRMAdapter(mt).list_all_customers(page_size=2)
+
+    def test_29_duplicate_id_across_pages_is_rejected(self):
+        mt = paged_transport([{"list": rows("A", "B"), "total": 4}, {"list": rows("B", "C"), "total": 4}])
+        with self.assertRaisesRegex(IncompleteCustomerListError, "duplicate customer id 'B' on page 2"):
+            CordysCRMAdapter(mt).list_all_customers(page_size=2)
+
+    def test_30_server_repeating_first_page_is_rejected(self):
+        mt = MockTransport({("POST", "/account/page"): {"list": rows("A", "B"), "total": 4}})
+        with self.assertRaisesRegex(IncompleteCustomerListError, "duplicate customer id 'A' on page 2"):
+            CordysCRMAdapter(mt).list_all_customers(page_size=2)
+
+    def test_31_empty_page_before_total_is_rejected(self):
+        mt = paged_transport([{"list": rows("A", "B"), "total": 3}])
+        with self.assertRaisesRegex(IncompleteCustomerListError, "empty page 2 after 2 of 3"):
+            CordysCRMAdapter(mt).list_all_customers(page_size=2)
+
+    def test_32_page_limit_is_rejected(self):
+        mt = paged_transport([{"list": rows("A"), "total": 3}, {"list": rows("B"), "total": 3},
+                              {"list": rows("C"), "total": 3}])
+        with self.assertRaisesRegex(IncompleteCustomerListError, "page limit 2 reached after 2 of 3"):
+            CordysCRMAdapter(mt).list_all_customers(page_size=1, max_pages=2)
+        self.assertEqual(len(mt.calls), 2)
+
+    def test_33_exactly_reaching_page_limit_is_accepted(self):
+        mt = paged_transport([{"list": rows("A"), "total": 2}, {"list": rows("B"), "total": 2}])
+        page = CordysCRMAdapter(mt).list_all_customers(page_size=1, max_pages=2)
+        self.assertEqual(len(page.items), 2)
+
+    def test_34_more_rows_than_total_is_rejected(self):
+        mt = paged_transport([{"list": rows("A", "B"), "total": 3}, {"list": rows("C", "D"), "total": 3}])
+        with self.assertRaisesRegex(IncompleteCustomerListError, "read 4 customers but total is 3"):
+            CordysCRMAdapter(mt).list_all_customers(page_size=2)
+
+    def test_35_page_limit_must_be_positive_integer(self):
+        for value in (0, -1, True, "2"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ContractDriftError, "max_pages"):
+                    CordysCRMAdapter(paged_transport([{"list": [], "total": 0}])).list_all_customers(max_pages=value)
+
+    def test_36_http_error_on_later_page_gives_no_partial_list(self):
+        pages = [Response(200, {"list": rows("A"), "total": 2}), Response(500, {})]
+        mt = MockTransport({("POST", "/account/page"): lambda body: pages[body["current"] - 1]})
+        with self.assertRaisesRegex(ContractDriftError, "500"):
+            CordysCRMAdapter(mt).list_all_customers(page_size=1)
+
+    def test_37_incomplete_list_error_is_contract_drift(self):
+        self.assertTrue(issubclass(IncompleteCustomerListError, ContractDriftError))
+
+
+class CustomerSourceTests(unittest.TestCase):
+    def test_38_normalize_marks_fixture_only_with_exact_marker(self):
+        adapter = CordysCRMAdapter()
+        cases = ((SYNTHETIC_MARKER, SOURCE_SYNTHETIC_FIXTURE), ("OTHER", SOURCE_UNVERIFIED), (None, SOURCE_UNVERIFIED))
+        for marker, expected in cases:
+            with self.subTest(marker=marker):
+                payload = {"list": rows("A"), "total": 1}
+                if marker:
+                    payload["_fixture_marker"] = marker
+                self.assertEqual(adapter.normalize_list_response(payload).source, expected)
+
+    def test_39_mock_transport_is_offline_source(self):
+        page = CordysCRMAdapter(paged_transport([{"list": rows("A"), "total": 1}])).list_customers()
+        self.assertEqual(page.source, SOURCE_OFFLINE_TRANSPORT)
+        page = CordysCRMAdapter(paged_transport([{"list": rows("A"), "total": 1}])).list_all_customers()
+        self.assertEqual(page.source, SOURCE_OFFLINE_TRANSPORT)
+
+    def test_40_other_transport_is_unverified_despite_marker(self):
+        adapter = CordysCRMAdapter(SelfDeclaredTransport())
+        self.assertEqual(adapter.list_customers().source, SOURCE_UNVERIFIED)
+        self.assertEqual(adapter.list_all_customers().source, SOURCE_UNVERIFIED)
+
+    def test_41_transport_subclass_is_not_trusted(self):
+        mt = MockTransportSubclass({("POST", "/account/page"): {"list": rows("A"), "total": 1}})
+        self.assertEqual(CordysCRMAdapter(mt).list_customers().source, SOURCE_UNVERIFIED)

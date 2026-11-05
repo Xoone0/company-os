@@ -12,15 +12,19 @@ values are embedded.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import quote
 from typing import Any
 
-from .transport import OfflineTransport, Response, Transport
+from .transport import OfflineTransport, Response, Transport, is_offline_transport
 
 
 class ContractDriftError(ValueError):
     """Response/request shape does not match the recovered contract."""
+
+
+class IncompleteCustomerListError(ContractDriftError):
+    """The full customer list could not be read as one consistent list."""
 
 
 class FieldNotVerifiedError(ValueError):
@@ -30,6 +34,12 @@ class FieldNotVerifiedError(ValueError):
 LIST_PATH = "/account/page"
 DETAIL_PATH = "/account/get/{id}"
 AUTH_HEADER_NAMES = ("CSRF-TOKEN", "X-AUTH-TOKEN")
+MAX_LIST_PAGES = 500
+
+SYNTHETIC_MARKER = "COMPANY_OS_SYNTHETIC_ONLY_V0"
+SOURCE_SYNTHETIC_FIXTURE = "synthetic_fixture"
+SOURCE_OFFLINE_TRANSPORT = "offline_transport"
+SOURCE_UNVERIFIED = "unverified"
 
 
 @dataclass(frozen=True)
@@ -44,6 +54,7 @@ class CustomerPage:
     total: int
     current: int | None = None
     page_size: int | None = None
+    source: str = SOURCE_UNVERIFIED
 
 
 @dataclass(frozen=True)
@@ -109,7 +120,10 @@ class CordysCRMAdapter:
             raise ContractDriftError("current must be integer when present")
         if page_size is not None and type(page_size) is not int:
             raise ContractDriftError("pageSize must be integer when present")
-        return CustomerPage(items=items, total=total, current=current, page_size=page_size)
+        source = (SOURCE_SYNTHETIC_FIXTURE if payload.get("_fixture_marker") == SYNTHETIC_MARKER
+                  else SOURCE_UNVERIFIED)
+        return CustomerPage(items=items, total=total, current=current, page_size=page_size,
+                            source=source)
 
     def normalize_detail_response(self, payload: Any) -> CustomerDetail:
         if not isinstance(payload, dict):
@@ -130,4 +144,40 @@ class CordysCRMAdapter:
             headers={name: "<not-provided>" for name in req["header_names"]})
         if resp.status != 200:
             raise ContractDriftError(f"CRM list HTTP status {resp.status}")
-        return self.normalize_list_response(resp.body)
+        # The transport decides the source: a marker in a response body proves nothing.
+        source = SOURCE_OFFLINE_TRANSPORT if is_offline_transport(self.transport) else SOURCE_UNVERIFIED
+        return replace(self.normalize_list_response(resp.body), source=source)
+
+    def list_all_customers(self, page_size: int = 20, keyword: str | None = None,
+                           max_pages: int = MAX_LIST_PAGES) -> CustomerPage:
+        """Read every page until the row count equals total, or fail with no partial list."""
+        if type(max_pages) is not int or max_pages < 1:
+            raise ContractDriftError("max_pages must be a positive integer")
+        items: list[CustomerSummary] = []
+        seen: set[str] = set()
+        total: int | None = None
+        source = SOURCE_UNVERIFIED
+        for current in range(1, max_pages + 1):
+            page = self.list_customers(current, page_size, keyword)
+            source = page.source
+            if total is None:
+                total = page.total
+            elif page.total != total:
+                raise IncompleteCustomerListError(
+                    f"total changed from {total} to {page.total} on page {current}")
+            if not page.items and len(items) < total:
+                raise IncompleteCustomerListError(
+                    f"empty page {current} after {len(items)} of {total} customers")
+            for item in page.items:
+                if item.id in seen:
+                    raise IncompleteCustomerListError(
+                        f"duplicate customer id {item.id!r} on page {current}")
+                seen.add(item.id)
+                items.append(item)
+            if len(items) > total:
+                raise IncompleteCustomerListError(
+                    f"read {len(items)} customers but total is {total}")
+            if len(items) == total:
+                return CustomerPage(items=items, total=total, page_size=page_size, source=source)
+        raise IncompleteCustomerListError(
+            f"page limit {max_pages} reached after {len(items)} of {total} customers")

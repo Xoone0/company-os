@@ -40,7 +40,7 @@ class OfflineTransport:
 class MockTransport:
     """Deterministic in-memory transport for synthetic tests only."""
 
-    def __init__(self, routes: dict[tuple[str, str], Response | dict]):
+    def __init__(self, routes: dict[tuple[str, str], Any]):
         self.routes = dict(routes)
         self.calls: list[dict] = []
 
@@ -52,6 +52,16 @@ class MockTransport:
         self.calls.append({"method": method.upper(), "path": path,
                            "json": json_body, "header_names": sorted((headers or {}).keys())})
         value = self.routes[key]
+        if callable(value):
+            value = value(json_body)
         if isinstance(value, Response):
             return value
         return Response(status=200, body=value)
+
+
+OFFLINE_TRANSPORTS = (OfflineTransport, MockTransport)
+
+
+def is_offline_transport(transport: Any) -> bool:
+    """Exact types only: a subclass or a self-declared transport is not trusted."""
+    return type(transport) in OFFLINE_TRANSPORTS
