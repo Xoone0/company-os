@@ -12,16 +12,21 @@ import unittest
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from adapters import (ContractDriftError, CordysCRMAdapter, IncompleteCustomerListError,
-                      MockTransport, NonSyntheticSourceError, Response,
-                      build_report_from_adapter, build_report_from_crm, bridge_mapping,
-                      crm_page_to_compat_payload)
+from adapters import (C_TICKET_001_FIELD_PAIRS, ContractDriftError, CordysCRMAdapter,
+                      IncompleteCustomerListError, MockTransport, NonSyntheticSourceError,
+                      Response, build_report_from_adapter, build_report_from_crm,
+                      bridge_mapping, crm_page_to_compat_payload,
+                      otobo_tickets_to_compat_payload)
 
 COMPAT_SRC = ROOT / "compatibility" / "company_maintenance_offline_compat_v0_1"
 ENGINE_PATH = COMPAT_SRC.parent / "company_maintenance_followup_v0" / "followup_v0.py"
+OTOBO_ADAPTER_PATH = (
+    ROOT.parents[2] / "P07-after-sales-otobo" / "modules" / "otobo-adapter" / "otobo_adapter.py"
+)
 
 
 def load_module(name: str, path: Path):
@@ -52,9 +57,11 @@ class BridgeIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.compat = load_module("existing_compat", COMPAT_SRC / "compat.py")
         cls.engine = cls.compat.load_original_engine(ENGINE_PATH)
+        cls.otobo_mod = load_module("p07_otobo_adapter", OTOBO_ADAPTER_PATH)
         cls.mapping = fixture("mapping.json")
         cls.crosswalk = fixture("crosswalk.json")
         cls.otobo = fixture("otobo_ticket_search.json")
+        cls.tickets = cls.otobo_mod.OTOBOAdapter().normalize_search_response(cls.otobo)
         cls.crm = fixture("crm_customer_list.json")
         cls.page = actual_page(cls.crm)
 
@@ -210,6 +217,73 @@ class BridgeIntegrationTests(unittest.TestCase):
                                       "list": [{"id": "CRM-FAKE-01"}], "total": 1})
         with self.assertRaisesRegex(NonSyntheticSourceError, "unverified"):
             self.report_from_crm(CordysCRMAdapter(OtherTransport()))
+
+    def test_22_otobo_tickets_to_compat_payload_translates_c_ticket_001(self):
+        for seq in (self.tickets, tuple(self.tickets)):
+            payload = otobo_tickets_to_compat_payload(seq, self.mapping)
+            self.assertEqual(payload["_fixture_marker"], "COMPANY_OS_SYNTHETIC_ONLY_V0")
+            self.assertEqual(payload["demo_ticket_records"], self.otobo["demo_ticket_records"])
+            self.assertIsNone(payload["demo_ticket_records"][2]["demo_followup_day"])
+
+    def test_23_build_report_from_crm_and_adapter_accept_normalized_c_ticket_001(self):
+        expected = self.report()
+        for seq in (self.tickets, tuple(self.tickets)):
+            r_adapter = build_report_from_adapter(
+                self.page, seq, self.mapping, self.crosswalk,
+                self.compat, self.engine, date(2026, 10, 27))
+            self.assertEqual(r_adapter, expected)
+            r_crm = build_report_from_crm(
+                self.paged_adapter(size=2), seq, self.mapping, self.crosswalk,
+                self.compat, self.engine, date(2026, 10, 27), page_size=2)
+            self.assertEqual(r_crm, expected)
+
+    def test_24_otobo_tickets_to_compat_payload_rejects_unmarked_or_non_dict_mapping(self):
+        for bad_cfg in (None, [], {}, {"_fixture_marker": "WRONG"}):
+            with self.assertRaisesRegex(ValueError, "marked synthetic"):
+                otobo_tickets_to_compat_payload(self.tickets, bad_cfg)
+            with self.assertRaisesRegex(ValueError, "marked synthetic"):
+                bridge_mapping(bad_cfg)
+
+    def test_25_otobo_tickets_to_compat_payload_rejects_incomplete_otobo_fields(self):
+        for bad_fields in (None, [], {}):
+            cfg = copy.deepcopy(self.mapping)
+            cfg["otobo_fields"] = bad_fields
+            with self.assertRaisesRegex(ValueError, "complete otobo_fields"):
+                otobo_tickets_to_compat_payload(self.tickets, cfg)
+        for cfg_key, _ in C_TICKET_001_FIELD_PAIRS:
+            missing_key = copy.deepcopy(self.mapping)
+            missing_key["otobo_fields"].pop(cfg_key)
+            with self.assertRaisesRegex(ValueError, "complete otobo_fields"):
+                otobo_tickets_to_compat_payload(self.tickets, missing_key)
+            non_str = copy.deepcopy(self.mapping)
+            non_str["otobo_fields"][cfg_key] = 123
+            with self.assertRaisesRegex(ValueError, "complete otobo_fields"):
+                otobo_tickets_to_compat_payload(self.tickets, non_str)
+            blank = copy.deepcopy(self.mapping)
+            blank["otobo_fields"][cfg_key] = "   "
+            with self.assertRaisesRegex(ValueError, "complete otobo_fields"):
+                otobo_tickets_to_compat_payload(self.tickets, blank)
+
+    def test_26_otobo_tickets_to_compat_payload_rejects_non_sequence_and_non_ticket_items(self):
+        for bad_tickets in (self.otobo, "not-a-list", 123, None):
+            with self.assertRaisesRegex(TypeError, "list or tuple"):
+                otobo_tickets_to_compat_payload(bad_tickets, self.mapping)
+        with self.assertRaisesRegex(TypeError, "ticket row 0"):
+            otobo_tickets_to_compat_payload([{"demo_ticket_key": "OTO-1"}], self.mapping)
+        partial = SimpleNamespace(
+            ticket_id="OTO-2", customer_ref="OBO-FAKE-A",
+            state="fake_work_open", priority="fake_level_normal",
+            followup_on="2026-10-28",
+        )
+        with self.assertRaisesRegex(TypeError, "ticket row 1"):
+            otobo_tickets_to_compat_payload([self.tickets[0], partial], self.mapping)
+
+    def test_27_c_ticket_001_non_string_optional_field_rejected_by_compat_layer(self):
+        bad_ticket = self.otobo_mod.Ticket(ticket_id="OTO-BAD-1", customer_ref=123)
+        with self.assertRaisesRegex(self.compat.OfflineContractError, "string or null"):
+            build_report_from_adapter(
+                self.page, [bad_ticket], self.mapping, self.crosswalk,
+                self.compat, self.engine, date(2026, 10, 27))
 
 
 if __name__ == "__main__":
