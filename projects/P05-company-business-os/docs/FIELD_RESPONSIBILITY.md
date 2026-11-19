@@ -75,6 +75,7 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 |`_fixture_marker`|离线推导|只给来源明确的页面加合成标记，见下方「来源标记」|其他来源抛 `NonSyntheticSourceError`|BR#01、BR#15、BR#16|只限离线，见发现 2|
 |`total`|离线推导|必须等于条目数才能进入桥接，然后原样传递|不相等时抛 `IncompleteCustomerListError`|BR#01、BR#17|真实分页行为 UNKNOWN，见发现 1|
 |`CustomerPage.source`|离线推导|记录页面来源，桥接层据此决定能否加合成标记，见下方「来源标记」|`unverified` 或未知取值不能进入桥接|CRM#38、CRM#39、CRM#40、CRM#41、BR#15、BR#16|只限离线|
+|`Ticket`（`C-TICKET-001` 候选）→`demo_ticket_records`|离线推导|`otobo_tickets_to_compat_payload` 按 `otobo_fields` 把 P07 规范化 `Ticket` 序列转成兼容层合成输入，可选字段 `None` 原样保留|非序列或非 `C-TICKET-001` 对象抛 `TypeError`；映射未标记或 `otobo_fields` 不完整抛 `ValueError`|BR#22、BR#23、BR#24、BR#25、BR#26、BR#27|只限离线，真实 OTOBO 契约待 P07 核验|
 
 ### 来源标记
 
@@ -118,7 +119,7 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 
 ## 6. OTOBO 合成输入（`compat.py`）
 
-这些字段全部是虚构标签，`mapping.py` 标为 `UNVERIFIED`。真实字段的 owner 是 P07，见 C-TICKET-001。
+这些字段全部是虚构标签，`mapping.py` 标为 `UNVERIFIED`。真实字段的 owner 是 P07，见 C-TICKET-001；P07 规范化 `Ticket` 对象可经 `compat_bridge.otobo_tickets_to_compat_payload` 离线桥接进入本节输入，不改动 `compat.py`。
 
 |字段|分类|责任与行为|失败行为|断言|生产含义|
 |---|---|---|---|---|---|
