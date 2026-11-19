@@ -64,7 +64,7 @@
 | **权限控制** | 按角色（Sales / Project / Technical）与域边界隔离数据访问 | 代码层含合成来源门禁（`NonSyntheticSourceError`）与离线网络阻断（`OfflineNetworkDisabled`） | `OPEN`（生产 RBAC 与认证机制 `UNKNOWN`） |
 | **事件驱动** | 签约交接、工单状态变更、到期提醒触发下游动作 | 尚无事件总线或定时触发；`followup_v0.py` 明确声明无定时任务或自动消息发送 | `OPEN`（未实现，需 owner 授权设计） |
 | **进度跟踪** | 跟踪项目交付节点（D3）与售后跟进状态（D4） | 售后维保跟进日期与 14 天陈旧度检查已在 `followup_v0.py` 离线实现 | `PARTIAL`（仅限离线合成维保跟进，D3 项目进度未入仓） |
-| **数据汇总** | 汇总 CordysCRM 客户与 OTOBO 工单生成优先级报告 | `build_report_from_crm` / `build_synthetic_report` 输出 Markdown、CSV 与审计证据 | `PASS`（仅限离线合成数据，118 项测试通过；真实数据路径未设计） |
+| **数据汇总** | 汇总 CordysCRM 客户与 OTOBO 工单生成优先级报告 | `build_report_from_crm` / `build_report_from_adapter`（含 `otobo_tickets_to_compat_payload` 候选 `C-TICKET-001` 离线桥接）输出 Markdown、CSV 与审计证据 | `PASS`（仅限离线合成数据，全仓 132 项测试通过；真实数据路径未设计） |
 | **智能通知与异常升级** | 正常事项按优先级提示负责人，异常/冲突事项强制升级人工复核 | `followup_v0.py` 输出 `P1/P2/P3/待人工核实` 及 `unmatched_tickets.json`；P07 输出 `ManualReview` | `PASS`（离线分流规则已验证；禁止自动外发客户消息） |
 
 ---
@@ -76,8 +76,8 @@
 | **D1 客户经营域** | 客户档案、客户跟进、商机管理 | `Sales Agent` → `Project Agent` | CordysCRM | **P05** `modules/cordyscrm-integration/`（`crm_adapter.py` 客户列表全量分页与详情描述、`followup_v0.py` 维保跟进） | 客户列表/详情离线适配与维保跟进 `PASS`；商机管理与真实 CRM 分页未验证（`OPEN`） |
 | **D2 商务签约域** | 报价方案、合同管理、审批流程 | `Sales Agent` | CordysCRM / 文件档案 | **P05**（当前 `followup_v0.py` 报告显式标注“维保合同有效性未提供”） | 合同与报价模块未入仓，生产 schema `UNKNOWN`（`OPEN`） |
 | **D3 项目交付域** | 项目计划、任务分配、进度跟踪 | `Project Agent` | 文件/项目资料 / OTOBO / Wiki.js | **P05**（规划范围） | 项目交付计划与任务分配契约尚未入仓（`OPEN`） |
-| **D4 技术服务域** | 施工管理、技术支持、售后工单 | `Technical Agent` | OTOBO 服务工单 | **P07** `modules/otobo-adapter/`（`otobo_adapter.py` + 候选 `C-TICKET-001`）<br>**P05** `compatibility/`（跨系统工单映射与维保优先级） | 离线 OTOBO 适配器 8 项测试 `PASS`；真实 `GenericInterface` 契约与正式 SLA `BLOCKED` / `UNKNOWN` |
-| **D5 知识运营域** | 技术文档、SOP 手册、案例库、能碳讲座与直播归档 | 全员 | Wiki.js 知识库 / 文件档案 | **P05**（Wiki.js 自有扩展，见 `BACKLOG` 第 3 项）<br>**P08** `projects/P08-company-content-operations/`（内容资产登记与归档） | P05 Wiki.js 扩展来源 `BLOCKED`；P08 资产登记模板草案 `OPEN` |
+| **D4 技术服务域** | 施工管理、技术支持、售后工单 | `Technical Agent` | OTOBO 服务工单 | **P07** `modules/otobo-adapter/`（`otobo_adapter.py` + 候选 `C-TICKET-001`）<br>**P05** `adapters/compat_bridge.py` + `compatibility/`（跨系统工单离线桥接与维保优先级） | 离线 OTOBO 适配器 16 项测试 `PASS`（`OTOBO#14–29`），P05 离线桥接 6 项测试 `PASS`（`BR#22–27`）；真实 `GenericInterface` 契约与正式 SLA `BLOCKED` / `UNKNOWN` |
+| **D5 知识运营域** | 技术文档、SOP 手册、案例库、能碳讲座与直播归档 | 全员 | Wiki.js 知识库 / 文件档案 | **P05**（Wiki.js 自有扩展，见 `BACKLOG` 第 3 项）<br>**P08** `projects/P08-company-content-operations/`（内容资产登记与归档） | P05 Wiki.js 扩展来源 `BLOCKED`；P08 五阶段资产登记模板草案已建立（`company-os#9`，待独立复核与权利人确认） |
 
 **底层基础设施补充边界**：
 - **文件/项目资料（档案管理）** 与 **数据库 & 备份（数据安全）**：运行于受控基础设施（如 NAS），其真实构建、镜像、容器来源链与备份配置属于 P05 `BACKLOG` 第 4 项（`BLOCKED`，`SOURCE → BUILD → IMAGE → CONTAINER` 证据待补），任何生产数据库转储、真实项目文件与备份凭据均不得进入本代码仓。
