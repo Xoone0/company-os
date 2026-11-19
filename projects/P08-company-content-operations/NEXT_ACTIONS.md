@@ -1,5 +1,9 @@
 # P08 下一项工作
 
-使用虚构活动建立“选题→讲义→直播脚本→审核→归档”的内容登记模板草案，未知 owner、渠道或许可标记 UNKNOWN。验收要求包括一条可追溯的版本记录、素材许可状态、发布前审核人和可移交的产物引用。随后交由能确认内容权利的人复核。
+能碳讲座与直播内容资产登记模板草案已完成，见 [docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md](docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md)。下一项可执行任务按顺序：
 
-首轮任务可完全离线完成。涉及真实讲义、图片、嘉宾录制或对外发布时需另有明确材料与业务授权。
+1. 交给另一 Agent 独立复核 [docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md](docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md)，核对五阶段字段、版本追溯链、素材许可明细、发布前审核门禁及未知项标记（`UNKNOWN` / `UNVERIFIED`），并从仓库根运行 `python -B tools/check_offline.py`。
+2. 交由能确认内容权利的业务负责人复核，确认真实活动的 owner、发布渠道及归入公司业务线 `D5 知识运营域`（Wiki.js / 档案库）的归档路径。
+3. 待权利人提供批准的内容索引或工具源码后，推进 BACKLOG 第 2、3 项。
+
+涉及真实讲义、图片、嘉宾录制或对外发布时需另有明确材料与业务授权。
