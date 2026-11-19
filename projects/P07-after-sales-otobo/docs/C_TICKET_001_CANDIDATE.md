@@ -134,15 +134,15 @@
 
 在对照 P07 `otobo_adapter.py` 与 P05 `compat.py` / `mapping.py` 时，记录以下边界现状与差异（不修改 `otobo_adapter.py` 产品代码，供 P05 BACKLOG 第 2 项双方审核）：
 
-1. **P05 当前直接读取合成夹具，尚未经由 `OTOBOAdapter` 桥接。**
-   - P05 的 `compat_bridge.py` 仅将 `CordysCRMAdapter` 的 `CustomerPage` 桥接进 `compat.py`，而 `otobo_payload` 仍以原始字典直接传入 `compat.py:_read_otobo`。
-   - P07 的 `link_customer` 返回 `ManualReview` 数据类；P05 的 `compat.py:_read_otobo` 则将未映射客户改写为保留前缀 `"__UNMAPPED_SYNTHETIC_OTOBOKEY__/" + (raw_ref or "missing")`，再由 `followup_v0.py` 归入 `unmatched` 清单。两者表达同一业务护栏（不按名称猜测客户，未映射转人工），可通过 P05 桥接函数将 `list[Ticket]` 转换为兼容层输入。
+1. **P05 桥接现状说明（已在 `company-os#10` 补充 `Ticket` 离线桥接）。**
+   - `company-os#7` 初稿核查时，P05 的 `compat_bridge.py` 仅桥接了 `CordysCRMAdapter` 的 `CustomerPage`。随后 P05 在 `company-os#10`（对应 P05 BACKLOG 第 2 项）新增了 `otobo_tickets_to_compat_payload` 与 `BR#22–27` 测试，支持 `build_report_from_adapter` / `build_report_from_crm` 直接消费 P07 规范化 `Ticket` 序列，不修改 `compat.py` 与 `followup_v0.py`。
+   - P07 的 `link_customer` 返回 `ManualReview` 数据类；P05 的 `compat.py:_read_otobo` 则将未映射客户改写为保留前缀 `"__UNMAPPED_SYNTHETIC_OTOBOKEY__/" + (raw_ref or "missing")`，再由 `followup_v0.py` 归入 `unmatched` 清单。两者在消费者层已通过 `Ticket` 桥接贯通，`ManualReview` 是否直接参与上游筛选仍待双方复核。
 2. **字段名硬编码与 `mapping.py` 键名差异。**
    - `otobo_adapter.py` 硬编码读取 `demo_ticket_key` 等 6 个合成键；P05 `compat.py` 通过 `mapping.json` 的 `otobo_fields` 映射表读取。
    - P05 `adapters/mapping.py` 的 `OTOBO_FIELD_STATUS` 登记键名为 `"TicketID"`（首字母大写），而 `Ticket` 数据类与 `mapping.json` 使用 `"ticket_id"`。
 3. **可选字段的非字符串校验与空串归一化不一致。**
    - `otobo_adapter.py` 对 `customer_ref`、`state`、`priority`、`followup_on`、`updated_at` 直接使用 `row.get(...)`，若传入整数（如 `123`）或空字符串 `""` 会原样放入 `Ticket`。
-   - P05 `compat.py:_optional_string` 会将 `""` 转为 `None`，且在字段值非 `str` 时抛 `OfflineContractError`（由 `CP#26` 覆盖）。
+   - P05 `compat.py:_optional_string` 会将 `""` 转为 `None`，且在字段值非 `str` 时抛 `OfflineContractError`（由 `CP#26` 与 `BR#27` 覆盖）。
 4. **上游错误信封与同工单跨客户冲突仅在 P05 校验。**
    - P05 `compat.py` 拒绝含 `"error"` 或 `"status" in ("error", "ERROR", "failed")` 的信封（`CP#15`），并拒绝同一 `ticket_id` 指向不同 `otobo_customer_ref` 的记录（`CP#21`）；P07 `normalize_search_response` 未做这两项检查。
 5. **`get_request` 的路径校验与编码细节。**
@@ -159,4 +159,4 @@
 1. **OTOBO `GenericInterface` 真实脱敏契约**：Webservice 名称、Search/Get 真实路径、HTTP 方法、请求体/查询参数结构及认证方式（对应 P07 BACKLOG 第 2 项）。
 2. **真实工单字段字典与枚举映射**：`ticket_id`、`customer_ref`、`state`、`priority`、`followup_on`、`updated_at` 在生产 OTOBO 中的真实字段名、状态与优先级完整枚举表、日期/时间格式（是否包含时分秒与时区）。
 3. **正式售后 SLA 规则**：各优先级的响应与解决时限、暂停计时条件、升级策略及售后负责人（对应 P07 BACKLOG 第 3 项）。
-4. **P07 与 P05 桥接收敛决定**：是否像 CRM 侧一样在 P05/P07 间增加 OTOBO 桥接层（消费 `Ticket` / `ManualReview`），以及是否统一第 3 节列出的可选字段类型校验、URL 编码与错误信封检查。
+4. **P07 与 P05 桥接收敛决定**：基于 P05 已落地的 `otobo_tickets_to_compat_payload` 候选离线桥接（`company-os#10`），确认第 3 节第 2–5 项差异（`TicketID` 命名、`ManualReview` 用法、可选字段类型校验、URL 编码与错误信封检查）是否在升级为正式契约时一并收敛。
