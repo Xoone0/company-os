@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from otobo_adapter import ContractUnavailableError, ManualReview, OTOBOAdapter
+from otobo_adapter import SYNTHETIC_MARKER, ContractUnavailableError, ManualReview, OTOBOAdapter, Ticket
 
 def load_fixture(name: str) -> dict:
     return json.loads((ROOT.parents[3] / "tests" / "fixtures" / "maintenance" / name).read_text(encoding="utf-8"))
@@ -59,4 +59,90 @@ class OTOBOAdapterTests(unittest.TestCase):
         ticket = self.ad.normalize_search_response(load_fixture("otobo_ticket_search.json"))[0]
         result = self.ad.link_customer(ticket, {"OBO-FAKE-A": "CRM-FAKE-01"})
         self.assertEqual(result, "CRM-FAKE-01")
+
+    def test_22_search_request_rejects_non_dict_and_invalid_search_path(self):
+        for bad_contract in (None, [], "contract"):
+            with self.subTest(contract=bad_contract):
+                with self.assertRaisesRegex(ContractUnavailableError, "explicit OTOBO contract is required"):
+                    self.ad.search_request(bad_contract)
+        for bad_path in (None, 123, "", "Ticket"):
+            with self.subTest(search_path=bad_path):
+                with self.assertRaisesRegex(ContractUnavailableError, "search_path is unavailable"):
+                    self.ad.search_request({"status": "PARTIAL", "search_path": bad_path})
+        req = self.ad.search_request({"status": "VERIFIED", "search_path": "/TicketSearch"})
+        self.assertEqual(req, {"method": "GET", "path": "/TicketSearch", "params": {}})
+
+    def test_23_get_request_rejects_non_dict_and_unverified_status(self):
+        for bad_contract in (None, [], "contract"):
+            with self.subTest(contract=bad_contract):
+                with self.assertRaisesRegex(ContractUnavailableError, "explicit OTOBO contract is required"):
+                    self.ad.get_request(bad_contract, "T-1")
+        for bad_status in (None, "UNVERIFIED", "DRAFT"):
+            with self.subTest(status=bad_status):
+                with self.assertRaisesRegex(ContractUnavailableError, "get contract status is not PARTIAL/VERIFIED"):
+                    self.ad.get_request({"status": bad_status, "get_path": "/Ticket/{ticket_id}"}, "T-1")
+        for bad_path in (123, ["{ticket_id}"]):
+            with self.subTest(get_path=bad_path):
+                with self.assertRaisesRegex(ContractUnavailableError, "get_path is unavailable/unknown"):
+                    self.ad.get_request({"status": "PARTIAL", "get_path": bad_path}, "T-1")
+
+    def test_24_get_request_rejects_empty_ticket_id_and_strips_whitespace(self):
+        contract = {"status": "VERIFIED", "get_path": "/Ticket/{ticket_id}"}
+        for bad_id in (None, 123, "", "   "):
+            with self.subTest(ticket_id=bad_id):
+                with self.assertRaisesRegex(ContractUnavailableError, "ticket_id must be non-empty"):
+                    self.ad.get_request(contract, bad_id)
+        req = self.ad.get_request(contract, "  T-99  ")
+        self.assertEqual(req, {"method": "GET", "path": "/Ticket/T-99", "params": {}})
+
+    def test_25_normalize_rejects_non_dict_payload_and_wrong_marker(self):
+        for bad_payload in (None, [], "payload", {"_fixture_marker": "WRONG_MARKER", "demo_ticket_records": []}):
+            with self.subTest(payload=bad_payload):
+                with self.assertRaisesRegex(ContractUnavailableError, "only marked synthetic fixtures are accepted"):
+                    self.ad.normalize_search_response(bad_payload)
+
+    def test_26_normalize_rejects_missing_or_non_list_records(self):
+        for bad_records in (None, {}, "not-a-list", 123):
+            with self.subTest(records=bad_records):
+                payload = {"_fixture_marker": SYNTHETIC_MARKER}
+                if bad_records is not None:
+                    payload["demo_ticket_records"] = bad_records
+                with self.assertRaisesRegex(ContractUnavailableError, "requires demo_ticket_records"):
+                    self.ad.normalize_search_response(payload)
+
+    def test_27_normalize_rejects_non_object_row(self):
+        payload = {"_fixture_marker": SYNTHETIC_MARKER, "demo_ticket_records": ["not-an-object"]}
+        with self.assertRaisesRegex(ContractUnavailableError, "ticket row 0 must be an object"):
+            self.ad.normalize_search_response(payload)
+
+    def test_28_normalize_rejects_missing_or_blank_ticket_key_and_strips_tid(self):
+        for bad_tid in (None, 123, "", "   "):
+            with self.subTest(tid=bad_tid):
+                payload = {"_fixture_marker": SYNTHETIC_MARKER, "demo_ticket_records": [{"demo_ticket_key": bad_tid}]}
+                with self.assertRaisesRegex(ContractUnavailableError, "ticket row 0 requires demo_ticket_key"):
+                    self.ad.normalize_search_response(payload)
+        tickets = self.ad.normalize_search_response({
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "demo_ticket_records": [{"demo_ticket_key": "  OTO-FAKE-999  "}],
+        })
+        self.assertEqual(tickets[0].ticket_id, "OTO-FAKE-999")
+
+    def test_29_link_customer_handles_missing_ref_or_none_crosswalk(self):
+        for ref in (None, ""):
+            with self.subTest(customer_ref=ref):
+                t = Ticket(ticket_id="OTO-1", customer_ref=ref)
+                res = self.ad.link_customer(t, {None: "CRM-1", "": "CRM-1", "OBO-A": "CRM-1"})
+                self.assertEqual(res, ManualReview(
+                    reason="OTOBO customer_ref has no explicit crosswalk to CRM customer ID",
+                    ticket_id="OTO-1", customer_ref=ref))
+        t_valid = Ticket(ticket_id="OTO-2", customer_ref="OBO-A")
+        for cw in (None, {}):
+            with self.subTest(crosswalk=cw):
+                res = self.ad.link_customer(t_valid, cw)
+                self.assertIsInstance(res, ManualReview)
+                self.assertEqual(res.customer_ref, "OBO-A")
+
+
+if __name__ == "__main__":
+    unittest.main()
 
