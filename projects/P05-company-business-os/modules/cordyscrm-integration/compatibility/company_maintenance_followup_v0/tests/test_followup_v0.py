@@ -180,6 +180,31 @@ class FollowupTest(unittest.TestCase):
         _, unmatched = run(CUSTOMERS[:1], [{"state":"open"}])
         self.assertEqual(unmatched, [{"input_index":0,"ticket_id":"[MISSING]","customer_ref":"[MISSING]","reason":"工单标识缺失"}])
 
+    def test_24_finding_3_timestamp_updated_at_goes_to_manual_review(self):
+        """第 8 节发现 3：带时分秒的 updated_at 被判为缺失/无效并安全转入待人工核实。"""
+        for ts in ("2026-10-26 12:00:00", "2026-10-26T12:00:00", "2026-10-26T12:00:00Z"):
+            with self.subTest(updated_at=ts):
+                t = [{"ticket_id":"T001","customer_ref":"C001","state":"open","priority":"normal","followup_on":"2026-10-29","updated_at":ts}]
+                rows, _ = run(CUSTOMERS[:1], t)
+                self.assertEqual(rows["C001"]["priority"], "待人工核实")
+                self.assertIn("T001 数据更新时间缺失/无效", rows["C001"]["review_needed"])
+
+    def test_25_finding_3_timestamp_followup_on_goes_to_manual_review(self):
+        """第 8 节发现 3：带时分秒的 followup_on 被判为日期格式无效并安全转入待人工核实。"""
+        for ts in ("2026-10-29 09:30:00", "2026-10-29T09:30:00"):
+            with self.subTest(followup_on=ts):
+                t = [{"ticket_id":"T001","customer_ref":"C001","state":"open","priority":"normal","followup_on":ts,"updated_at":"2026-10-26"}]
+                rows, _ = run(CUSTOMERS[:1], t)
+                self.assertEqual(rows["C001"]["priority"], "待人工核实")
+                self.assertIn("T001 跟进日期格式无效", rows["C001"]["review_needed"])
+
+    def test_26_finding_5_whitespace_customer_name_is_retained(self):
+        """第 8 节发现 5：纯空白客户名未被视作缺失，原样保留而非显示 [未提供名称]。"""
+        t = [{"ticket_id":"T001","customer_ref":"C001","state":"open","priority":"normal","followup_on":"2026-10-29","updated_at":"2026-10-26"}]
+        rows, _ = run([{"customer_id":"C001","customer_name":"   "}], t)
+        self.assertEqual(rows["C001"]["customer_name"], "   ")
+        self.assertNotEqual(rows["C001"]["customer_name"], "[未提供名称]")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

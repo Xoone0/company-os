@@ -151,7 +151,7 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
 
 ## 8. 发现
 
-代码行为都用合成数据实测过。发现 1、2 已按 owner 决定离线修复，发现 3 至 6 没有修改，也没有现成断言保护。
+代码行为都用合成数据实测过。发现 1、2 已按 owner 决定离线修复；发现 3 至 6 未修改产品行为，其中发现 3 至 5 已补充只加测试的回归特征断言以锁定当前安全/已知行为。
 
 1. **多页客户被静默截断（已离线修复）。** 原来 `list_customers` 只取一页，桥接层又丢弃 `current`、`pageSize`，兼容层只要求 `total` 不小于行数。实测 `total` 为 100、页内 2 条时，报告只有 2 行，也没有任何关于分页的告警。
    - 修复：新增 `list_all_customers`，逐页读取到累计条数等于 `total`。维保流程改用 `build_report_from_crm`，它调用这个方法。桥接层也拒绝条数不等于 `total` 的页面，所以单页读取不能再生成半份报告。
@@ -161,9 +161,9 @@ CRM 响应 → crm_adapter（规范化） → compat_bridge（转形） → comp
    - 修复：`CustomerPage` 新增 `source`，桥接层只接受合成夹具和离线传输这两种来源，其他来源抛 `NonSyntheticSourceError`。设计见第 3 节「来源标记」。
    - 测试：`test_38_normalize_marks_fixture_only_with_exact_marker`、`test_40_other_transport_is_unverified_despite_marker`、`test_41_transport_subclass_is_not_trusted`（`test_crm_adapter.py`），`test_15_bridge_rejects_unverified_source`、`test_16_bridge_rejects_unknown_source_label`、`test_21_report_from_crm_refuses_non_offline_transport`（`test_compat_bridge.py`）。
    - 限制：这是防止误用的约束，不是防伪机制，见「来源标记」。
-3. **带时间的日期会全部转人工。** `_date` 只接受 `YYYY-MM-DD`。实测 `2026-10-26 12:00:00` 被当作「更新时间缺失/无效」，跟进日期同理。这个失败方向是安全的，但如果真实工单带时分秒，所有客户都会变成待人工核实。真实格式 UNKNOWN。
-4. **HTTP 错误被归类为契约漂移。** 实测 503 抛 `ContractDriftError`，调用方无法区分服务暂不可用和接口真的变了。CRM#13 只断言了 500 的情况。
-5. **纯空白的客户名不算缺失。** 实测 `name` 为三个空格时一路保留到报告，不显示「[未提供名称]」。
+3. **带时间的日期会全部转人工（未改产品代码，已补特征断言）。** `_date` 只接受 `YYYY-MM-DD`。实测 `2026-10-26 12:00:00` 被当作「更新时间缺失/无效」，跟进日期同理（由 FU#24、FU#25 锁定）。这个失败方向是安全的，但如果真实工单带时分秒，所有客户都会变成待人工核实。真实格式 UNKNOWN。
+4. **HTTP 错误被归类为契约漂移（未改产品代码，已补特征断言）。** 实测 503、429、401 均抛 `ContractDriftError`（由 CRM#13、CRM#42 锁定），调用方无法区分服务暂不可用和接口真的变了。
+5. **纯空白的客户名不算缺失（未改产品代码，已补特征断言）。** 实测 `name` 为三个空格时一路保留到报告，不显示「[未提供名称]」（由 FU#26、BR#28 锁定）。
 6. **详情接口没有接入流程。** `detail_request` 和 `normalize_detail_response` 存在，但适配器没有调用它们的方法，维保流程只使用列表。
 
 ## 9. 失败路径的断言覆盖

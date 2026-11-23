@@ -285,6 +285,19 @@ class BridgeIntegrationTests(unittest.TestCase):
                 self.page, [bad_ticket], self.mapping, self.crosswalk,
                 self.compat, self.engine, date(2026, 10, 27))
 
+    def test_28_finding_5_whitespace_customer_name_passes_through_bridge(self):
+        """第 8 节发现 5：纯空白客户名经适配器→桥接→兼容层→引擎一路原样保留，不替换为 [未提供名称]。"""
+        page = CordysCRMAdapter().normalize_list_response({
+            "_fixture_marker": self.crm["_fixture_marker"],
+            "list": [{"id": "CRM-SPACE-1", "name": "   "}],
+            "total": 1,
+        })
+        cw = copy.deepcopy(self.crosswalk)
+        cw["pairs"] = []
+        r = self.report(page=page, crosswalk=cw)
+        self.assertEqual(r.customers[0]["customer_name"], "   ")
+        self.assertEqual(r.rows[0]["customer_name"], "   ")
+
 
 if __name__ == "__main__":
     unittest.main()

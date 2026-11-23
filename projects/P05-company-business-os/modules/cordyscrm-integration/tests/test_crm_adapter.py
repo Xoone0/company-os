@@ -264,3 +264,11 @@ class CustomerSourceTests(unittest.TestCase):
     def test_41_transport_subclass_is_not_trusted(self):
         mt = MockTransportSubclass({("POST", "/account/page"): {"list": rows("A"), "total": 1}})
         self.assertEqual(CordysCRMAdapter(mt).list_customers().source, SOURCE_UNVERIFIED)
+
+    def test_42_finding_4_http_503_and_429_raise_contract_drift(self):
+        """第 8 节发现 4：503/429/401 等非 200 状态当前统一抛 ContractDriftError，未与接口漂移区分。"""
+        for status in (401, 429, 503):
+            with self.subTest(status=status):
+                mt = MockTransport({("POST", "/account/page"): Response(status, {"error": "unavailable"})})
+                with self.assertRaisesRegex(ContractDriftError, f"CRM list HTTP status {status}"):
+                    CordysCRMAdapter(mt).list_customers()
