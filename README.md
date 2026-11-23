@@ -8,6 +8,6 @@
 | P07 公司售后服务系统 | 离线 OTOBO 查询描述、合成响应转换、候选 C-TICKET-001 契约草案与显式客户关联护栏 | [项目档案](projects/P07-after-sales-otobo/PROJECT.md) · [候选契约](projects/P07-after-sales-otobo/docs/C_TICKET_001_CANDIDATE.md) · [下一步](projects/P07-after-sales-otobo/NEXT_ACTIONS.md) |
 | P08 公司内容运营 | 能碳讲座与直播范围、五阶段内容资产登记模板草案及待补许可档案 | [项目档案](projects/P08-company-content-operations/PROJECT.md) · [登记模板](projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md) · [下一步](projects/P08-company-content-operations/NEXT_ACTIONS.md) |
 
-从仓库根运行 `python -B tools/check_offline.py`。只需 Python 3.11+ 标准库。四组测试使用固定合成样例，共覆盖 132 个用例（P05 三组 `60 + 23 + 33`，P07 一组 `16`）。
+从仓库根运行 `python -B tools/check_offline.py`。只需 Python 3.11+ 标准库。四组测试使用固定合成样例，共覆盖 139 个用例（P05 三组 `62 + 26 + 33`，P07 一组 `18`）。
 
 [导入来源](provenance/SOURCE_HISTORY.md) 和 [逐文件清单](provenance/source-imports.json) 记录源 Git 版本、选择范围和路径调整。业务授权、数据所有者和生产来源链仍按项目分别核实。

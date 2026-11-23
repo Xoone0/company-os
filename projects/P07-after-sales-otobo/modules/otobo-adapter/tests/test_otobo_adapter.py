@@ -142,6 +142,30 @@ class OTOBOAdapterTests(unittest.TestCase):
                 self.assertIsInstance(res, ManualReview)
                 self.assertEqual(res.customer_ref, "OBO-A")
 
+    def test_30_c_ticket_001_optional_fields_passthrough_characterization(self):
+        """候选 C-TICKET-001 第 3 节第 3 项特征锁：适配器当前原样保留非字符串或空串可选字段，交由 P05 兼容层拒收/归一化。"""
+        payload = {
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "demo_ticket_records": [{
+                "demo_ticket_key": "OTO-CHAR-1",
+                "demo_otobo_customer_key": 123,
+                "demo_ticket_state": "",
+                "demo_ticket_priority": None,
+                "demo_followup_day": "",
+                "demo_record_update_day": "2026-10-26",
+            }],
+        }
+        tickets = self.ad.normalize_search_response(payload)
+        self.assertEqual(tickets[0].customer_ref, 123)
+        self.assertEqual(tickets[0].state, "")
+        self.assertIsNone(tickets[0].priority)
+        self.assertEqual(tickets[0].followup_on, "")
+
+    def test_31_get_request_path_characterization(self):
+        """候选 C-TICKET-001 第 3 节第 5 项特征锁：get_request 当前未强制前导 '/' 且不做 URL 百分号编码。"""
+        req_rel = self.ad.get_request({"status": "PARTIAL", "get_path": "Ticket/{ticket_id}"}, "A/B C")
+        self.assertEqual(req_rel, {"method": "GET", "path": "Ticket/A/B C", "params": {}})
+
 
 if __name__ == "__main__":
     unittest.main()

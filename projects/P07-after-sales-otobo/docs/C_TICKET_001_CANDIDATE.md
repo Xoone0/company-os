@@ -141,12 +141,12 @@
    - `otobo_adapter.py` 硬编码读取 `demo_ticket_key` 等 6 个合成键；P05 `compat.py` 通过 `mapping.json` 的 `otobo_fields` 映射表读取。
    - P05 `adapters/mapping.py` 的 `OTOBO_FIELD_STATUS` 登记键名为 `"TicketID"`（首字母大写），而 `Ticket` 数据类与 `mapping.json` 使用 `"ticket_id"`。
 3. **可选字段的非字符串校验与空串归一化不一致。**
-   - `otobo_adapter.py` 对 `customer_ref`、`state`、`priority`、`followup_on`、`updated_at` 直接使用 `row.get(...)`，若传入整数（如 `123`）或空字符串 `""` 会原样放入 `Ticket`。
+   - `otobo_adapter.py` 对 `customer_ref`、`state`、`priority`、`followup_on`、`updated_at` 直接使用 `row.get(...)`，若传入整数（如 `123`）或空字符串 `""` 会原样放入 `Ticket`（由 `OTOBO#30` 特征锁定）。
    - P05 `compat.py:_optional_string` 会将 `""` 转为 `None`，且在字段值非 `str` 时抛 `OfflineContractError`（由 `CP#26` 与 `BR#27` 覆盖）。
 4. **上游错误信封与同工单跨客户冲突仅在 P05 校验。**
    - P05 `compat.py` 拒绝含 `"error"` 或 `"status" in ("error", "ERROR", "failed")` 的信封（`CP#15`），并拒绝同一 `ticket_id` 指向不同 `otobo_customer_ref` 的记录（`CP#21`）；P07 `normalize_search_response` 未做这两项检查。
 5. **`get_request` 的路径校验与编码细节。**
-   - `get_request` 仅检查 `"{ticket_id}" in path`，未像 `search_request` 那样要求 `path.startswith("/")`；替换 `{ticket_id}` 时直接字符串替换，未像 P05 `CordysCRMAdapter.detail_request` 那样做 URL 百分号编码（`urllib.parse.quote`）。
+   - `get_request` 仅检查 `"{ticket_id}" in path`，未像 `search_request` 那样要求 `path.startswith("/")`；替换 `{ticket_id}` 时直接字符串替换，未像 P05 `CordysCRMAdapter.detail_request` 那样做 URL 百分号编码（`urllib.parse.quote`）（由 `OTOBO#31` 特征锁定）。
    - `otobo_adapter.py` 目前只有 `normalize_search_response`，没有 `normalize_get_response`。
 6. **适配器失败路径断言补齐与变异核对（已补测 `OTOBO#22–29`）。**
    - 原 8 项测试（`OTOBO#14–21`）仅触发 `otobo_adapter.py` 中 11 处 `ContractUnavailableError` 的 3 处（例如 `OTOBO#14` 传入 `{}` 在 `status` 检查即提前报错，未到达 `search_path` 检查）。
