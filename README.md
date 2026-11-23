@@ -4,7 +4,7 @@
 
 | 项目 | 当前可用资产 | 接棒入口 |
 |---|---|---|
-| P05 Company Business OS | 离线 CRM 适配、C-TICKET-001 报告桥接、兼容层、维保跟进引擎与公司业务线目标架构 | [项目档案](projects/P05-company-business-os/PROJECT.md) · [目标架构](projects/P05-company-business-os/docs/TARGET_ARCHITECTURE.md) · [下一步](projects/P05-company-business-os/NEXT_ACTIONS.md) |
+| P05 Company Business OS | 离线 CRM 适配、C-TICKET-001 报告桥接、兼容层、维保跟进引擎、目标架构与 D2/D3 候选契约 | [项目档案](projects/P05-company-business-os/PROJECT.md) · [目标架构](projects/P05-company-business-os/docs/TARGET_ARCHITECTURE.md) · [生产解阻塞清单](projects/P05-company-business-os/docs/PRODUCTION_UNBLOCKING_CHECKLIST.md) · [下一步](projects/P05-company-business-os/NEXT_ACTIONS.md) |
 | P07 公司售后服务系统 | 离线 OTOBO 查询描述、合成响应转换、候选 C-TICKET-001 契约草案与显式客户关联护栏 | [项目档案](projects/P07-after-sales-otobo/PROJECT.md) · [候选契约](projects/P07-after-sales-otobo/docs/C_TICKET_001_CANDIDATE.md) · [下一步](projects/P07-after-sales-otobo/NEXT_ACTIONS.md) |
 | P08 公司内容运营 | 能碳讲座与直播范围、五阶段内容资产登记模板草案及待补许可档案 | [项目档案](projects/P08-company-content-operations/PROJECT.md) · [登记模板](projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md) · [下一步](projects/P08-company-content-operations/NEXT_ACTIONS.md) |
 

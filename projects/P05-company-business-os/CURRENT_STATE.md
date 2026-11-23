@@ -11,8 +11,9 @@
 | PASS | 2026-11-17 由 Antigravity 在输入 `02e1bbb` 上整理 [公司业务线短期目标架构与五域映射](docs/TARGET_ARCHITECTURE.md)，将三角色 Agent（`Sales` / `Project` / `Technical`）、`Company Hermes` 调度中枢、`D1–D5` 五域底座及 7 步业务主流程脱敏映射至 P05/P07/P08，严格排除个人成长线（Person 域）。`python -B tools/check_offline.py` 退出码 0，合并后四组 54、23、33、16 项共 126 项通过（CPython 3.11.2）。只改文档，待独立复核。 |
 | PASS | 2026-11-18 由 Antigravity 完成与 P07 的候选 `C-TICKET-001`（`v0.1-candidate`）离线桥接对齐：在 `compat_bridge.py` 新增 `otobo_tickets_to_compat_payload` 并支持 `build_report_from_adapter` / `build_report_from_crm` 直接消费 P07 规范化 `Ticket` 序列，补充 6 项合成测试（`BR#22–27`），未修改 `compat.py` 或 `followup_v0.py`。`python -B tools/check_offline.py` 退出码 0，合并 `main` 后四组 60、23、33、16 项共 132 项通过（CPython 3.11.2）；一次性副本破坏 15 处分支均被目标测试拦截。待独立复核。 |
 | PASS | 2026-11-23 由 Antigravity 在输入 `cc3e9d7` 上为字段责任表第 8 节发现 3–5 补充 5 项只加测试、不改产品代码的回归特征断言（`FU#24–26`、`CRM#42`、`BR#28`）。`python -B tools/check_offline.py` 退出码 0，四组 62、26、33、18 项共 139 项通过（CPython 3.11.2）。待独立复核。 |
+| PASS | 2026-11-23 由 Antigravity 在输入 `f5e2e31` 上新增 [D2/D3 候选离线契约草案](docs/D2_D3_CONTRACT_CANDIDATES.md)（`C-HANDOVER-001` / `C-DELIVERY-001`）与全仓 [生产切换解阻塞与 Owner 证据采集清单](docs/PRODUCTION_UNBLOCKING_CHECKLIST.md)（清单 A–D 与 5 项 Go/No-Go 门禁）。只改文档，未改代码；`python -B tools/check_offline.py` 退出码 0，139 项通过。待独立复核与 Owner 回填。 |
 | OPEN | 字段责任表的发现 3 至 6 未修改产品行为（发现 3–5 已有回归特征断言）。真实 CRM 的分页行为未验证，真实数据路径未设计，桥接层目前会拒绝真实来源。 |
-| OPEN | Company Hermes、CRM 生产集成、D2/D3 域契约和 Wiki.js 自有扩展的受权来源与归属。 |
+| OPEN | Company Hermes、CRM 生产集成、D2/D3 真实源系统归属和 Wiki.js 自有扩展的受权来源与归属（采集入口见 [生产解阻塞清单](docs/PRODUCTION_UNBLOCKING_CHECKLIST.md)）。 |
 | BLOCKED | 当前 CRM/OTOBO 生产契约与 NAS 构建/镜像/容器来源链尚未核验；生产兼容性 UNKNOWN。 |
 
 历史决定包括使用显式 crosswalk，缺失对应关系进入人工复核；自有 OTOBO 适配器单一落点为 P07；公司领域与个人知识数据隔离。先前报告的合成回归只覆盖离线场景。
