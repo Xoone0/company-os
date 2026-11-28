@@ -9,7 +9,7 @@ Implements fail-closed validation and transition rules for:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, tzinfo
 from types import MappingProxyType
 from typing import Any
@@ -136,6 +136,7 @@ class DeliveryRecord:
     source: str = SOURCE_UNVERIFIED
     legacy_grandfathered: bool = False
     legacy_waiver_reason: str | None = None
+    created_on: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,9 @@ class DeliveryLedger:
     handover_assessments: Mapping[str, HandoverAssessment]
     customer_contexts: Mapping[str, CustomerMaintenanceContext]
     construction_ticket_owners: Mapping[str, str]
+    known_customer_ids: frozenset[str] = frozenset()
+    normalize_iso_timestamps: bool = False
+    timestamp_tz: tzinfo | None = None
 
     @classmethod
     def build(
@@ -189,6 +193,9 @@ class DeliveryLedger:
             raise TypeError("as_of must be a datetime.date instance")
         if legacy_cutover_date is not None and type(legacy_cutover_date) is not date:
             raise TypeError("legacy_cutover_date must be a datetime.date instance or None")
+        if not isinstance(known_customer_ids, (set, frozenset)):
+            raise TypeError("known_customer_ids must be a set or frozenset of customer IDs")
+        frozen_known_ids = frozenset(known_customer_ids)
         if not isinstance(mode, ExecutionMode):
             raise ExecutionModeError(f"unsupported execution mode {mode!r}")
         expected_source = (
@@ -212,7 +219,7 @@ class DeliveryLedger:
             handover_map[h.handover_id] = h
             assessments[h.handover_id] = assess_handover_for_delivery(
                 h,
-                known_customer_ids=known_customer_ids,
+                known_customer_ids=frozen_known_ids,
                 as_of=as_of,
                 normalize_iso_timestamps=normalize_iso_timestamps,
                 timestamp_tz=timestamp_tz,
@@ -236,11 +243,55 @@ class DeliveryLedger:
                 raise DeliveryContractError(
                     f"delivery {d.project_id!r} requires handover_id unless legacy_grandfathered=True"
                 )
+            created_d: date | None = None
+            if d.created_on is not None:
+                created_d = parse_controlled_date(
+                    d.created_on,
+                    normalize_iso_timestamps=normalize_iso_timestamps,
+                    timestamp_tz=timestamp_tz,
+                )
+                if created_d is None:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} has invalid created_on date {d.created_on!r}"
+                    )
+                if created_d > as_of:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} created_on {created_d.isoformat()} is in the future"
+                    )
+            if d.legacy_grandfathered:
+                if not d.legacy_waiver_reason or not d.legacy_waiver_reason.strip():
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} legacy_grandfathered requires non-empty legacy_waiver_reason"
+                    )
+                if legacy_cutover_date is None:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} legacy_grandfathered requires explicit legacy_cutover_date"
+                    )
+                if created_d is None:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} legacy_grandfathered requires valid created_on date"
+                    )
+                if created_d > legacy_cutover_date:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} created_on {created_d.isoformat()} is after "
+                        f"legacy_cutover_date {legacy_cutover_date.isoformat()}"
+                    )
             linked_handover = handover_map.get(d.handover_id) if d.handover_id is not None else None
             if linked_handover is not None and linked_handover.crm_customer_id != d.crm_customer_id:
                 raise DeliveryContractError(
                     f"delivery {d.project_id!r} crm_customer_id {d.crm_customer_id!r} conflicts with "
                     f"handover {d.handover_id!r} customer {linked_handover.crm_customer_id!r}"
+                )
+            if (
+                linked_handover is not None
+                and linked_handover.legacy_grandfathered
+                and created_d is not None
+                and legacy_cutover_date is not None
+                and created_d > legacy_cutover_date
+            ):
+                raise DeliveryContractError(
+                    f"delivery {d.project_id!r} created_on {created_d.isoformat()} is after "
+                    f"legacy_cutover_date {legacy_cutover_date.isoformat()} and cannot reuse legacy handover"
                 )
             for c_tid in d.construction_ticket_refs:
                 if c_tid in construction_owners and construction_owners[c_tid] != d.crm_customer_id:
@@ -252,7 +303,7 @@ class DeliveryLedger:
             by_customer_deliveries.setdefault(d.crm_customer_id, []).append(d)
 
         contexts: dict[str, CustomerMaintenanceContext] = {}
-        all_cids = set(known_customer_ids) | set(by_customer_handovers) | set(by_customer_deliveries)
+        all_cids = set(frozen_known_ids) | set(by_customer_handovers) | set(by_customer_deliveries)
         for cid in sorted(all_cids):
             c_deliveries = by_customer_deliveries.get(cid, [])
             c_handovers = by_customer_handovers.get(cid, [])
@@ -264,6 +315,7 @@ class DeliveryLedger:
                 c_deliveries,
                 handover_map,
                 assessments,
+                known_customer_ids=frozen_known_ids,
                 as_of=as_of,
                 normalize_iso_timestamps=normalize_iso_timestamps,
                 timestamp_tz=timestamp_tz,
@@ -276,6 +328,9 @@ class DeliveryLedger:
             handover_assessments=MappingProxyType(assessments),
             customer_contexts=MappingProxyType(contexts),
             construction_ticket_owners=MappingProxyType(construction_owners),
+            known_customer_ids=frozen_known_ids,
+            normalize_iso_timestamps=normalize_iso_timestamps,
+            timestamp_tz=timestamp_tz,
         )
 
 
@@ -294,6 +349,7 @@ def parse_handover_record(
     if type(raw_legacy) is not bool:
         raise HandoverContractError("C-HANDOVER-001 legacy_grandfathered must be a boolean")
     waiver_reason = _optional_str(doc, "legacy_waiver_reason", "C-HANDOVER-001", HandoverContractError)
+    created_on = _optional_str(doc, "created_on", "C-HANDOVER-001", HandoverContractError, strip_blank=False)
     if raw_legacy:
         if not allow_legacy_missing_contract:
             raise HandoverContractError(
@@ -302,6 +358,10 @@ def parse_handover_record(
         if waiver_reason is None:
             raise HandoverContractError(
                 "C-HANDOVER-001 legacy_grandfathered record requires non-empty legacy_waiver_reason"
+            )
+        if created_on is None or not created_on.strip():
+            raise HandoverContractError(
+                "C-HANDOVER-001 legacy_grandfathered record requires non-empty created_on"
             )
         cref = _optional_str(doc, "contract_ref", "C-HANDOVER-001", HandoverContractError)
     else:
@@ -315,7 +375,6 @@ def parse_handover_record(
             "C-HANDOVER-001 requires anonymized role handoff 'Sales Agent' -> 'Project Agent'"
         )
     signed_on = _optional_str(doc, "signed_on", "C-HANDOVER-001", HandoverContractError, strip_blank=False)
-    created_on = _optional_str(doc, "created_on", "C-HANDOVER-001", HandoverContractError, strip_blank=False)
     scope_ref = _optional_str(doc, "scope_summary_ref", "C-HANDOVER-001", HandoverContractError)
     maint_clause = doc.get("maintenance_clause_present")
     if maint_clause is not None and type(maint_clause) is not bool:
@@ -367,21 +426,30 @@ def assess_handover_for_delivery(
     if record.legacy_grandfathered:
         if not record.legacy_waiver_reason or not record.legacy_waiver_reason.strip():
             reasons.append(f"历史豁免交接单 {record.handover_id} 缺少豁免原因，禁止放行")
-        if legacy_cutover_date is not None:
-            ref_date_raw = record.created_on or record.signed_on
+        if legacy_cutover_date is None:
+            reasons.append(
+                f"历史豁免交接单 {record.handover_id} 未提供历史豁免切分日 legacy_cutover_date，无法核验项目立项日期，禁止放行"
+            )
+        else:
             ref_date = parse_controlled_date(
-                ref_date_raw,
+                record.created_on,
                 normalize_iso_timestamps=normalize_iso_timestamps,
                 timestamp_tz=timestamp_tz,
             )
             if ref_date is None:
-                reasons.append(f"历史豁免交接单 {record.handover_id} 缺少立项/签约日期，无法核验切分日")
+                reasons.append(
+                    f"历史豁免交接单 {record.handover_id} 缺少有效项目立项日期 created_on，无法核验切分日"
+                )
+            elif ref_date > as_of:
+                reasons.append(
+                    f"历史豁免交接单 {record.handover_id} 立项日期 {ref_date.isoformat()} 位于未来，禁止适用历史豁免"
+                )
             elif ref_date > legacy_cutover_date:
                 reasons.append(
-                    f"交接单 {record.handover_id} 日期 {ref_date.isoformat()} 晚于历史豁免切分日 "
+                    f"交接单 {record.handover_id} 立项日期 {ref_date.isoformat()} 晚于历史豁免切分日 "
                     f"{legacy_cutover_date.isoformat()}，不得适用历史豁免"
                 )
-        if record.contract_ref is None:
+        if record.contract_ref is None or not record.contract_ref.strip():
             warnings.append(
                 f"历史在途项目豁免（合同编号为空，需补录）：{record.legacy_waiver_reason or '未说明'}"
             )
@@ -392,6 +460,16 @@ def assess_handover_for_delivery(
             reasons.append(f"交接单 {record.handover_id} 缺少合同编号，禁止自动立项")
         if record.contract_status != "signed":
             reasons.append(f"交接单 {record.handover_id} 合同状态为 {record.contract_status!r}（非 signed），禁止自动立项")
+        if record.created_on is not None:
+            created_date = parse_controlled_date(
+                record.created_on,
+                normalize_iso_timestamps=normalize_iso_timestamps,
+                timestamp_tz=timestamp_tz,
+            )
+            if created_date is None:
+                reasons.append(f"交接单 {record.handover_id} 立项日期格式无效")
+            elif created_date > as_of:
+                reasons.append(f"交接单 {record.handover_id} 立项日期位于未来")
 
     if record.signed_on is not None:
         signed_date = parse_controlled_date(
@@ -442,6 +520,7 @@ def parse_delivery_record(
     if type(raw_legacy) is not bool:
         raise DeliveryContractError("C-DELIVERY-001 legacy_grandfathered must be a boolean")
     waiver_reason = _optional_str(doc, "legacy_waiver_reason", "C-DELIVERY-001", DeliveryContractError)
+    created_on = _optional_str(doc, "created_on", "C-DELIVERY-001", DeliveryContractError, strip_blank=False)
     if raw_legacy:
         if not allow_legacy_in_flight:
             raise DeliveryContractError(
@@ -450,6 +529,10 @@ def parse_delivery_record(
         if waiver_reason is None:
             raise DeliveryContractError(
                 "C-DELIVERY-001 legacy_grandfathered record requires non-empty legacy_waiver_reason"
+            )
+        if created_on is None or not created_on.strip():
+            raise DeliveryContractError(
+                "C-DELIVERY-001 legacy_grandfathered record requires non-empty created_on"
             )
         hid = _optional_str(doc, "handover_id", "C-DELIVERY-001", DeliveryContractError)
     else:
@@ -494,6 +577,7 @@ def parse_delivery_record(
         source=source,
         legacy_grandfathered=raw_legacy,
         legacy_waiver_reason=waiver_reason,
+        created_on=created_on,
     )
 
 
@@ -504,6 +588,7 @@ def _evaluate_customer_context(
     handover_map: Mapping[str, HandoverRecord],
     assessments: Mapping[str, HandoverAssessment],
     *,
+    known_customer_ids: frozenset[str],
     as_of: date,
     normalize_iso_timestamps: bool,
     timestamp_tz: tzinfo | None,
@@ -536,6 +621,9 @@ def _evaluate_customer_context(
             warnings.append(f"项目 {d.project_id} 待归档总结")
         if d.legacy_grandfathered:
             warnings.append(f"历史在途项目 {d.project_id} 豁免运行中：{d.legacy_waiver_reason}")
+        if d.crm_customer_id not in known_customer_ids:
+            issues.append(f"项目 {d.project_id} 客户 {d.crm_customer_id} 不在已核验客户清单内")
+            continue
         linked = handover_map.get(d.handover_id) if d.handover_id is not None else None
         if linked is None:
             if d.legacy_grandfathered:
@@ -550,10 +638,20 @@ def _evaluate_customer_context(
         if not h_assess.eligible_for_delivery:
             issues.extend(h_assess.reasons)
             continue
-        if linked.legacy_grandfathered and linked.contract_ref is None:
+        # Formal maintenance always requires a real, signed contract regardless of legacy waiver.
+        contract_blocked = False
+        if linked.contract_ref is None or not linked.contract_ref.strip():
             issues.append(
-                f"历史豁免交接单 {linked.handover_id} 合同编号为空，项目 {d.project_id} 转正式维保前须补录合同"
+                f"交接单 {linked.handover_id} 合同编号为空，项目 {d.project_id} 转正式维保前须补录合同"
             )
+            contract_blocked = True
+        if linked.contract_status != "signed":
+            issues.append(
+                f"交接单 {linked.handover_id} 合同状态为 {linked.contract_status!r}（非 signed），"
+                f"项目 {d.project_id} 转正式维保前须确认合同已签署"
+            )
+            contract_blocked = True
+        if contract_blocked:
             continue
         if linked.maintenance_clause_present is False:
             issues.append(f"交接单 {linked.handover_id} 明确不含维保条款，需人工确认售后性质")
@@ -635,7 +733,7 @@ def _evaluate_customer_context(
 
 
 def run_shadow_compliance_audit(ledger: DeliveryLedger, *, as_of: date) -> ShadowComplianceAudit:
-    """Summarize sidecar D2/D3 findings without blocking live in-flight workflow execution."""
+    """Audit D2/D3 records under strict contract rules without blocking live in-flight execution."""
     if not isinstance(ledger, DeliveryLedger):
         raise TypeError("ledger must be a DeliveryLedger instance")
     if type(as_of) is not date:
@@ -644,28 +742,101 @@ def run_shadow_compliance_audit(ledger: DeliveryLedger, *, as_of: date) -> Shado
     strict_violations: list[str] = []
     legacy_projects: list[str] = []
     missing_contracts: list[str] = []
+    has_legacy_handover = False
 
-    for hid, assessment in sorted(ledger.handover_assessments.items()):
-        handover = ledger.handovers[hid]
-        if handover.contract_ref is None:
+    for hid, handover in sorted(ledger.handovers.items()):
+        if handover.legacy_grandfathered:
+            has_legacy_handover = True
+        if handover.contract_ref is None or not handover.contract_ref.strip():
             missing_contracts.append(hid)
-        if not assessment.eligible_for_delivery:
-            strict_violations.extend(assessment.reasons)
+        strict_handover = replace(
+            handover,
+            legacy_grandfathered=False,
+            legacy_waiver_reason=None,
+        )
+        strict_assessment = assess_handover_for_delivery(
+            strict_handover,
+            known_customer_ids=ledger.known_customer_ids,
+            as_of=as_of,
+            normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+            timestamp_tz=ledger.timestamp_tz,
+        )
+        if not strict_assessment.eligible_for_delivery:
+            strict_violations.extend(strict_assessment.reasons)
+        runtime_assessment = ledger.handover_assessments.get(hid)
+        if runtime_assessment is not None and not runtime_assessment.eligible_for_delivery:
+            strict_violations.extend(runtime_assessment.reasons)
 
     for pid, delivery in sorted(ledger.deliveries.items()):
         linked = ledger.handovers.get(delivery.handover_id) if delivery.handover_id else None
         if delivery.legacy_grandfathered or (linked is not None and linked.legacy_grandfathered):
             legacy_projects.append(pid)
+        if delivery.crm_customer_id not in ledger.known_customer_ids:
+            strict_violations.append(
+                f"项目 {pid} 客户 {delivery.crm_customer_id} 不在已核验客户清单内"
+            )
         if linked is None:
             missing_contracts.append(pid)
-            if not delivery.legacy_grandfathered:
-                strict_violations.append(f"项目 {pid} 缺少交接单 {delivery.handover_id}")
+            if delivery.handover_id is None:
+                strict_violations.append(f"项目 {pid} 缺少关联签约交接单（无 handover_id）")
+            else:
+                strict_violations.append(f"项目 {pid} 缺少关联签约交接单 {delivery.handover_id}")
+        else:
+            if linked.contract_ref is None or not linked.contract_ref.strip():
+                missing_contracts.append(pid)
+            if linked.contract_status != "signed":
+                strict_violations.append(
+                    f"项目 {pid} 关联交接单 {linked.handover_id} 合同状态为 {linked.contract_status!r}（非 signed）"
+                )
 
+        if delivery.created_on is not None:
+            created_d = parse_controlled_date(
+                delivery.created_on,
+                normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+                timestamp_tz=ledger.timestamp_tz,
+            )
+            if created_d is None or created_d > as_of:
+                strict_violations.append(f"项目 {pid} 立项日期无效或晚于基准日")
+
+        if delivery.delivery_stage not in CANONICAL_DELIVERY_STAGES:
+            strict_violations.append(f"项目 {pid} 交付阶段 {delivery.delivery_stage!r} 未知")
+        elif delivery.delivery_stage == "accepted":
+            if delivery.acceptance_ref is None:
+                strict_violations.append(f"项目 {pid} 已标验收但缺失验收单编号")
+            if delivery.accepted_on is not None:
+                acc_date = parse_controlled_date(
+                    delivery.accepted_on,
+                    normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+                    timestamp_tz=ledger.timestamp_tz,
+                )
+                if acc_date is None or acc_date > as_of:
+                    strict_violations.append(f"项目 {pid} 验收日期无效或晚于基准日")
+            start_d = parse_controlled_date(
+                delivery.maintenance_start_on,
+                normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+                timestamp_tz=ledger.timestamp_tz,
+            )
+            end_d = parse_controlled_date(
+                delivery.maintenance_end_on,
+                normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+                timestamp_tz=ledger.timestamp_tz,
+            )
+            if start_d is None or end_d is None or end_d < start_d:
+                strict_violations.append(f"项目 {pid} 维保有效期缺失或起止格式无效")
+
+    dedup_violations = tuple(dict.fromkeys(strict_violations))
+    dedup_legacy = tuple(dict.fromkeys(legacy_projects))
+    dedup_missing = tuple(dict.fromkeys(missing_contracts))
     return ShadowComplianceAudit(
         as_of=as_of,
-        strict_violations=tuple(dict.fromkeys(strict_violations)),
-        legacy_grandfathered_projects=tuple(dict.fromkeys(legacy_projects)),
-        missing_contract_refs=tuple(dict.fromkeys(missing_contracts)),
+        strict_violations=dedup_violations,
+        legacy_grandfathered_projects=dedup_legacy,
+        missing_contract_refs=dedup_missing,
         construction_tickets_quarantined=tuple(sorted(ledger.construction_ticket_owners.keys())),
-        ready_for_strict_enforcement=not strict_violations and not missing_contracts,
+        ready_for_strict_enforcement=(
+            not dedup_violations
+            and not dedup_missing
+            and not dedup_legacy
+            and not has_legacy_handover
+        ),
     )

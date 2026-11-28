@@ -18,6 +18,7 @@ from typing import Any
 from adapters.crm_adapter import CustomerPage, CustomerSummary
 
 ALLOWED_APPROVAL_ACTIONS = frozenset({"create", "update"})
+_MISSING = object()
 
 
 class ApprovalIntegrityError(ValueError):
@@ -36,17 +37,39 @@ class ApprovalCheckResult:
     reason: str
 
 
-def _normalize_value(value: Any) -> Any:
+def _normalize_value(value: Any, label: str = "payload") -> Any:
     if value is None:
         return None
     if isinstance(value, str):
         cleaned = value.strip()
         return cleaned if cleaned else None
     if isinstance(value, Mapping):
-        return {k: _normalize_value(v) for k, v in sorted(value.items())}
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if not isinstance(k, str) or not k.strip():
+                raise ApprovalIntegrityError(f"{label} nested field names must be non-empty strings")
+            clean_k = k.strip()
+            if clean_k in out:
+                raise ApprovalIntegrityError(f"{label} contains duplicate normalized field {clean_k!r}")
+            out[clean_k] = _normalize_value(v, label)
+        return dict(sorted(out.items()))
     if isinstance(value, list):
-        return [_normalize_value(v) for v in value]
+        return [_normalize_value(v, label) for v in value]
     return value
+
+
+def _values_equal(a: Any, b: Any) -> bool:
+    if a is _MISSING or b is _MISSING:
+        return a is b
+    if type(a) is bool or type(b) is bool:
+        return type(a) is type(b) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        if a.keys() != b.keys():
+            return False
+        return all(_values_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_values_equal(x, y) for x, y in zip(a, b))
+    return a == b
 
 
 def _normalize_payload(payload: Any, label: str) -> dict[str, Any]:
@@ -56,27 +79,59 @@ def _normalize_payload(payload: Any, label: str) -> dict[str, Any]:
     for k, v in payload.items():
         if not isinstance(k, str) or not k.strip():
             raise ApprovalIntegrityError(f"{label} field names must be non-empty strings")
-        if k.startswith("_"):
+        clean_k = k.strip()
+        if clean_k.startswith("_"):
             continue
-        out[k.strip()] = _normalize_value(v)
+        if clean_k in out:
+            raise ApprovalIntegrityError(f"{label} contains duplicate normalized field {clean_k!r}")
+        out[clean_k] = _normalize_value(v, label)
     return out
 
 
 def _extract_existing(
-    existing_customers: CustomerPage | Sequence[CustomerSummary] | None,
-) -> tuple[CustomerSummary, ...]:
+    existing_customers: CustomerPage | None,
+    *,
+    require_complete: bool,
+) -> tuple[CustomerSummary, ...] | None:
     if existing_customers is None:
-        return ()
-    if isinstance(existing_customers, CustomerPage):
-        items: Sequence[Any] = existing_customers.items
-    elif isinstance(existing_customers, (list, tuple)):
-        items = existing_customers
-    else:
-        raise ApprovalIntegrityError("existing_customers must be CustomerPage, list/tuple of CustomerSummary, or None")
+        if require_complete:
+            raise ApprovalIntegrityError(
+                "create approval check requires a complete CustomerPage (from list_all_customers())"
+            )
+        return None
+    if not isinstance(existing_customers, CustomerPage):
+        raise ApprovalIntegrityError(
+            "existing_customers must be a complete CustomerPage (from list_all_customers()) or None"
+        )
+    if type(existing_customers.total) is not int or existing_customers.total < 0:
+        raise ApprovalIntegrityError("existing_customers.total must be a non-negative integer")
+    if not isinstance(existing_customers.items, (list, tuple)):
+        raise ApprovalIntegrityError("existing_customers.items must be a list or tuple of CustomerSummary")
+    if existing_customers.current is not None and (
+        type(existing_customers.current) is not int or existing_customers.current != 1
+    ):
+        raise ApprovalIntegrityError(
+            "existing_customers CustomerPage is a partial page (current != 1); "
+            "pass the complete result from list_all_customers()"
+        )
+    if len(existing_customers.items) != existing_customers.total:
+        raise ApprovalIntegrityError(
+            f"existing_customers CustomerPage is incomplete ({len(existing_customers.items)} of "
+            f"{existing_customers.total}); pass the complete result from list_all_customers()"
+        )
     out: list[CustomerSummary] = []
-    for idx, item in enumerate(items):
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(existing_customers.items):
         if not isinstance(item, CustomerSummary):
             raise ApprovalIntegrityError(f"existing_customers[{idx}] must be a CustomerSummary")
+        if not isinstance(item.id, str) or not item.id.strip():
+            raise ApprovalIntegrityError(f"existing_customers[{idx}] requires non-empty string id")
+        cid = item.id.strip()
+        if cid in seen_ids:
+            raise ApprovalIntegrityError(f"duplicate customer id {cid!r} in existing_customers")
+        seen_ids.add(cid)
+        if item.name is not None and not isinstance(item.name, str):
+            raise ApprovalIntegrityError(f"existing_customers[{idx}] name must be string or null")
         out.append(item)
     return tuple(out)
 
@@ -87,7 +142,7 @@ def verify_approval_before_execution(
     *,
     action: str,
     target_customer_id: str | None = None,
-    existing_customers: CustomerPage | Sequence[CustomerSummary] | None = None,
+    existing_customers: CustomerPage | None = None,
 ) -> ApprovalCheckResult:
     """Verify submitted vs. approved CRM write payloads and prevent duplicate customer creation."""
     if action not in ALLOWED_APPROVAL_ACTIONS:
@@ -95,7 +150,7 @@ def verify_approval_before_execution(
 
     submitted = _normalize_payload(submitted_payload, "submitted_payload")
     approved = _normalize_payload(approved_payload, "approved_payload")
-    existing = _extract_existing(existing_customers)
+    existing = _extract_existing(existing_customers, require_complete=(action == "create"))
 
     clean_target: str | None = None
     if target_customer_id is not None:
@@ -107,7 +162,9 @@ def verify_approval_before_execution(
         raise ApprovalIntegrityError("update approval check requires explicit target_customer_id")
 
     all_keys = sorted(set(submitted.keys()) | set(approved.keys()))
-    mismatched = tuple(k for k in all_keys if submitted.get(k) != approved.get(k))
+    mismatched = tuple(
+        k for k in all_keys if not _values_equal(submitted.get(k, _MISSING), approved.get(k, _MISSING))
+    )
     if mismatched:
         return ApprovalCheckResult(
             action=action,
@@ -119,8 +176,17 @@ def verify_approval_before_execution(
         )
 
     if action == "update":
-        payload_id = approved.get("id")
-        if payload_id is not None and payload_id != clean_target:
+        payload_id = approved.get("id", _MISSING)
+        if payload_id is _MISSING or payload_id is None:
+            return ApprovalCheckResult(
+                action=action,
+                decision="REJECT_MISMATCH",
+                target_customer_id=clean_target,
+                matched_existing_id=None,
+                mismatched_fields=("id",),
+                reason="更新审批载荷缺少目标客户 id，未与目标客户绑定，拒绝执行",
+            )
+        if not isinstance(payload_id, str) or payload_id != clean_target:
             return ApprovalCheckResult(
                 action=action,
                 decision="REJECT_MISMATCH",
@@ -129,6 +195,17 @@ def verify_approval_before_execution(
                 mismatched_fields=("id",),
                 reason=f"更新目标客户标识 {clean_target!r} 与获批载荷 id {payload_id!r} 不一致，拒绝执行",
             )
+        if existing is not None:
+            existing_ids = {c.id.strip() for c in existing}
+            if clean_target not in existing_ids:
+                return ApprovalCheckResult(
+                    action=action,
+                    decision="MANUAL_REVIEW_AMBIGUOUS",
+                    target_customer_id=clean_target,
+                    matched_existing_id=None,
+                    mismatched_fields=(),
+                    reason=f"更新目标客户 {clean_target!r} 不在完整存量客户清单中，转人工核实",
+                )
         return ApprovalCheckResult(
             action=action,
             decision="EXECUTE",
@@ -138,7 +215,8 @@ def verify_approval_before_execution(
             reason="提交数据、目标客户与获批数据完全一致，允许执行更新",
         )
 
-    # action == "create": check exact normalized customer name against existing CRM records
+    # action == "create": check exact normalized customer name against complete existing CRM records
+    assert existing is not None
     approved_name = approved.get("name")
     if not isinstance(approved_name, str) or not approved_name.strip():
         return ApprovalCheckResult(
@@ -151,7 +229,7 @@ def verify_approval_before_execution(
         )
 
     exact_matches = [
-        c.id
+        c.id.strip()
         for c in existing
         if isinstance(c.name, str) and c.name.strip() == approved_name
     ]
@@ -187,7 +265,7 @@ def verify_approval_before_execution(
 def batch_verify_approvals(
     requests: Sequence[Mapping[str, Any]],
     *,
-    existing_customers: CustomerPage | Sequence[CustomerSummary] | None = None,
+    existing_customers: CustomerPage | None = None,
 ) -> tuple[ApprovalCheckResult, ...]:
     """Verify a batch of CRM approval items deterministically without mutating inputs."""
     if not isinstance(requests, (list, tuple)):

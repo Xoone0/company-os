@@ -144,11 +144,153 @@ class ApprovalGuardRegressionTests(unittest.TestCase):
         with self.assertRaises(ApprovalIntegrityError):
             verify_approval_before_execution({}, {}, action="update")
         with self.assertRaises(ApprovalIntegrityError):
-            verify_approval_before_execution("not-dict", {}, action="create")  # type: ignore[arg-type]
+            verify_approval_before_execution("not-dict", {}, action="create", existing_customers=self.existing)  # type: ignore[arg-type]
         with self.assertRaises(ApprovalIntegrityError):
             verify_approval_before_execution({}, {}, action="create", existing_customers="bad")  # type: ignore[arg-type]
         with self.assertRaises(ApprovalIntegrityError):
-            batch_verify_approvals([{"action": "create", "submitted": {}}])
+            batch_verify_approvals([{"action": "create", "submitted": {}}], existing_customers=self.existing)
+
+    def test_06_update_requires_target_id_binding_and_distinguishes_absent_from_null(self):
+        # Update without 'id' in approved payload is NOT bound to target customer -> REJECT_MISMATCH!
+        unbound = verify_approval_before_execution(
+            {"name": "模拟学校乙"},
+            {"name": "模拟学校乙"},
+            action="update",
+            target_customer_id="CRM-FAKE-02",
+        )
+        self.assertEqual(unbound.decision, "REJECT_MISMATCH")
+        self.assertEqual(unbound.mismatched_fields, ("id",))
+        self.assertIn("缺少目标客户 id", unbound.reason)
+
+        # Blank, null, or non-string 'id' in approved payload -> REJECT_MISMATCH!
+        for bad_id in (None, "   ", 1002):
+            with self.subTest(bad_id=bad_id):
+                res = verify_approval_before_execution(
+                    {"id": bad_id, "name": "模拟学校乙"},
+                    {"id": bad_id, "name": "模拟学校乙"},
+                    action="update",
+                    target_customer_id="CRM-FAKE-02",
+                )
+                self.assertEqual(res.decision, "REJECT_MISMATCH")
+                self.assertEqual(res.mismatched_fields, ("id",))
+
+        # When complete existing_customers is provided, updating a non-existent customer fails closed
+        missing_target = verify_approval_before_execution(
+            {"id": "CRM-NOT-FOUND", "name": "模拟未知"},
+            {"id": "CRM-NOT-FOUND", "name": "模拟未知"},
+            action="update",
+            target_customer_id="CRM-NOT-FOUND",
+            existing_customers=self.existing,
+        )
+        self.assertEqual(missing_target.decision, "MANUAL_REVIEW_AMBIGUOUS")
+
+        # Explicitly submitted null/blank clear field absent from approved payload -> REJECT_MISMATCH!
+        unapproved_clear = verify_approval_before_execution(
+            {"id": "CRM-FAKE-02", "name": "模拟学校乙", "owner": None},
+            {"id": "CRM-FAKE-02", "name": "模拟学校乙"},
+            action="update",
+            target_customer_id="CRM-FAKE-02",
+        )
+        self.assertEqual(unapproved_clear.decision, "REJECT_MISMATCH")
+        self.assertEqual(unapproved_clear.mismatched_fields, ("owner",))
+
+        # Reverse: approved has explicit null clear, submitted omits field -> REJECT_MISMATCH!
+        omitted_clear = verify_approval_before_execution(
+            {"id": "CRM-FAKE-02", "name": "模拟学校乙"},
+            {"id": "CRM-FAKE-02", "name": "模拟学校乙", "owner": None},
+            action="update",
+            target_customer_id="CRM-FAKE-02",
+        )
+        self.assertEqual(omitted_clear.decision, "REJECT_MISMATCH")
+        self.assertEqual(omitted_clear.mismatched_fields, ("owner",))
+
+        # Bool vs int must not compare equal (True != 1)
+        bool_vs_int = verify_approval_before_execution(
+            {"id": "CRM-FAKE-02", "name": "模拟学校乙", "vip": True},
+            {"id": "CRM-FAKE-02", "name": "模拟学校乙", "vip": 1},
+            action="update",
+            target_customer_id="CRM-FAKE-02",
+        )
+        self.assertEqual(bool_vs_int.decision, "REJECT_MISMATCH")
+        self.assertEqual(bool_vs_int.mismatched_fields, ("vip",))
+
+    def test_07_create_requires_complete_customer_page_for_deduplication(self):
+        # Omitting existing_customers on create fails closed!
+        with self.assertRaisesRegex(ApprovalIntegrityError, "complete CustomerPage"):
+            verify_approval_before_execution(
+                {"name": "模拟全新企业丙"},
+                {"name": "模拟全新企业丙"},
+                action="create",
+                existing_customers=None,
+            )
+
+        # Partial page (1 of 2) MUST be rejected before deciding REUSE_EXISTING or EXECUTE!
+        partial_page = CustomerPage(
+            items=[CustomerSummary(id="CRM-FAKE-01", name="模拟医院甲")],
+            total=2,
+            current=1,
+            page_size=1,
+            source=SOURCE_SYNTHETIC_FIXTURE,
+        )
+        with self.assertRaisesRegex(ApprovalIntegrityError, "incomplete"):
+            verify_approval_before_execution(
+                {"name": "模拟医院甲"},
+                {"name": "模拟医院甲"},
+                action="create",
+                existing_customers=partial_page,
+            )
+
+        # Page current != 1 rejected even if len(items) == total
+        page_two = CustomerPage(
+            items=[CustomerSummary(id="CRM-FAKE-01", name="模拟医院甲")],
+            total=1,
+            current=2,
+            page_size=1,
+            source=SOURCE_SYNTHETIC_FIXTURE,
+        )
+        with self.assertRaisesRegex(ApprovalIntegrityError, "partial page"):
+            verify_approval_before_execution(
+                {"name": "模拟全新企业丙"},
+                {"name": "模拟全新企业丙"},
+                action="create",
+                existing_customers=page_two,
+            )
+
+        # Bare list without total completeness proof rejected
+        with self.assertRaisesRegex(ApprovalIntegrityError, "complete CustomerPage"):
+            verify_approval_before_execution(
+                {"name": "模拟全新企业丙"},
+                {"name": "模拟全新企业丙"},
+                action="create",
+                existing_customers=[CustomerSummary(id="CRM-FAKE-01", name="模拟医院甲")],  # type: ignore[arg-type]
+            )
+
+        # Duplicate customer IDs inside existing_customers rejected
+        dup_ids_page = CustomerPage(
+            items=[
+                CustomerSummary(id="CRM-FAKE-01", name="模拟医院甲"),
+                CustomerSummary(id="CRM-FAKE-01", name="模拟医院甲"),
+            ],
+            total=2,
+            source=SOURCE_SYNTHETIC_FIXTURE,
+        )
+        with self.assertRaisesRegex(ApprovalIntegrityError, "duplicate customer id"):
+            verify_approval_before_execution(
+                {"name": "模拟全新企业丙"},
+                {"name": "模拟全新企业丙"},
+                action="create",
+                existing_customers=dup_ids_page,
+            )
+
+        # Genuinely empty complete CustomerPage (0 of 0) allows create
+        empty_complete = CustomerPage(items=[], total=0, source=SOURCE_SYNTHETIC_FIXTURE)
+        res = verify_approval_before_execution(
+            {"name": "模拟首个客户"},
+            {"name": "模拟首个客户"},
+            action="create",
+            existing_customers=empty_complete,
+        )
+        self.assertEqual(res.decision, "EXECUTE")
 
 
 if __name__ == "__main__":
