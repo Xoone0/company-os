@@ -1,4 +1,4 @@
-"""Run the four Company OS synthetic test suites with Python 3.12."""
+"""Run all Company OS offline synthetic & guardrail test suites with Python 3.11+."""
 from pathlib import Path
 import os
 import subprocess
@@ -8,11 +8,14 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 CRM = ROOT / "projects/P05-company-business-os/modules/cordyscrm-integration"
 OTOBO = ROOT / "projects/P07-after-sales-otobo/modules/otobo-adapter"
+CONTENT = ROOT / "projects/P08-company-content-operations/modules/content-registry"
 SUITES = (
     CRM / "tests",
     CRM / "compatibility/company_maintenance_followup_v0/tests",
     CRM / "compatibility/company_maintenance_offline_compat_v0_1/tests",
     OTOBO / "tests",
+    CONTENT / "tests",
+    ROOT / "tests",
 )
 
 

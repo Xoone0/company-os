@@ -219,6 +219,58 @@ class OTOBOAdapterTests(unittest.TestCase):
                 normalize_iso_timestamp_to_date(unchanged, normalize_iso_timestamps=True),
                 unchanged,
             )
+        self.assertEqual(
+            normalize_iso_timestamp_to_date("2026-10-26T12:00:00.123456789Z", normalize_iso_timestamps=True),
+            "2026-10-26",
+        )
+
+    def test_33_normalize_get_response_and_upstream_error_envelope_rejection(self):
+        detail_payload = {
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "demo_ticket_record": {
+                "demo_ticket_key": "  OTO-DETAIL-1  ",
+                "demo_otobo_customer_key": "OBO-FAKE-A",
+                "demo_ticket_state": "fake_work_open",
+                "demo_ticket_priority": "fake_level_urgent",
+                "demo_followup_day": "2026-10-28T09:00:00Z",
+                "demo_record_update_day": "2026-10-26T08:00:00Z",
+            },
+        }
+        t = self.ad.normalize_get_response(detail_payload, normalize_iso_timestamps=True)
+        self.assertEqual(t.ticket_id, "OTO-DETAIL-1")
+        self.assertEqual(t.followup_on, "2026-10-28")
+        self.assertEqual(t.updated_at, "2026-10-26")
+
+        with self.assertRaisesRegex(ContractUnavailableError, "demo_ticket_record"):
+            self.ad.normalize_get_response({"_fixture_marker": SYNTHETIC_MARKER})
+
+        for err_env in (
+            {"_fixture_marker": SYNTHETIC_MARKER, "error": "timeout", "demo_ticket_records": []},
+            {"_fixture_marker": SYNTHETIC_MARKER, "status": "failed", "demo_ticket_records": []},
+            {"_fixture_marker": SYNTHETIC_MARKER, "status": "ERROR", "demo_ticket_record": {"demo_ticket_key": "T1"}},
+        ):
+            with self.subTest(envelope=err_env):
+                with self.assertRaisesRegex(ContractUnavailableError, "error envelope"):
+                    if "demo_ticket_record" in err_env:
+                        self.ad.normalize_get_response(err_env)
+                    else:
+                        self.ad.normalize_search_response(err_env)
+
+    def test_34_dot_segment_protocol_relative_path_and_link_customer_hardening(self):
+        with self.assertRaisesRegex(ContractUnavailableError, "search_path is unavailable"):
+            self.ad.search_request({"status": "PARTIAL", "search_path": "//evil.example/Ticket"})
+        with self.assertRaisesRegex(ContractUnavailableError, "get_path is unavailable/unknown"):
+            self.ad.get_request({"status": "PARTIAL", "get_path": "//evil.example/Ticket/{ticket_id}"}, "T-1")
+        for dot_tid in (".", "..", " .. "):
+            with self.assertRaisesRegex(ContractUnavailableError, "dot-segment"):
+                self.ad.get_request({"status": "PARTIAL", "get_path": "/Ticket/{ticket_id}"}, dot_tid)
+
+        # Unhashable or non-string customer_ref and blank target CRM IDs safely route to ManualReview.
+        for bad_ref in (["unhashable"], {"k": "v"}, 123, "   "):
+            res = self.ad.link_customer(Ticket(ticket_id="OTO-SAFE", customer_ref=bad_ref), {"OBO-A": "CRM-1"})  # type: ignore[arg-type]
+            self.assertIsInstance(res, ManualReview)
+        blank_target = self.ad.link_customer(Ticket(ticket_id="OTO-BLANK", customer_ref="OBO-A"), {"OBO-A": "   "})
+        self.assertIsInstance(blank_target, ManualReview)
 
 
 if __name__ == "__main__":

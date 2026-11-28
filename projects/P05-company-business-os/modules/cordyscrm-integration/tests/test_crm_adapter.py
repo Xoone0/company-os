@@ -434,6 +434,60 @@ class CustomerSourceTests(unittest.TestCase):
         self.assertFalse(is_readonly_transport(ro_sub))
         self.assertEqual(CordysCRMAdapter(ro_sub).list_customers().source, SOURCE_UNVERIFIED)
 
+    def test_47_get_customer_closed_loop_and_path_hardening(self):
+        # Default offline safety lock on get_customer
+        with self.assertRaises(OfflineNetworkDisabled):
+            CordysCRMAdapter().get_customer("CRM-1")
+
+        # Reject bool pagination args and dot-segment customer IDs
+        for bad_bool in (True, False):
+            with self.assertRaisesRegex(ContractDriftError, "must be positive"):
+                CordysCRMAdapter().list_request(bad_bool, 20)
+            with self.assertRaisesRegex(ContractDriftError, "must be positive"):
+                CordysCRMAdapter().list_request(1, bad_bool)
+        for dot_id in (".", "..", " .. "):
+            with self.assertRaisesRegex(ContractDriftError, "dot-segment"):
+                CordysCRMAdapter().detail_request(dot_id)
+
+        # Reject protocol-relative '//' paths in ReadonlyTransport
+        with self.assertRaises(ValueError):
+            ReadonlyTransport(lambda *a, **kw: Response(200, {}), allowed_post_paths=("//evil/page",))
+        ro_proto = ReadonlyTransport(lambda *a, **kw: Response(200, {"id": "CRM-1"}))
+        with self.assertRaises(ReadonlyViolationError):
+            ro_proto.request("GET", "//evil.example/account/get/CRM-1")
+
+        # MockTransport round-trip and mismatched ID rejection
+        mt = MockTransport({
+            ("GET", "/account/get/CRM-FAKE-01"): Response(200, {"id": "CRM-FAKE-01", "name": "  "}),
+            ("GET", "/account/get/CRM-MISMATCH"): Response(200, {"id": "OTHER-ID", "name": "甲"}),
+            ("GET", "/account/get/CRM-503"): Response(503, {}),
+            ("GET", "/account/get/CRM-404"): Response(404, {}),
+        })
+        ad = CordysCRMAdapter(mt)
+        detail = ad.get_customer("CRM-FAKE-01")
+        self.assertEqual(detail.id, "CRM-FAKE-01")
+        self.assertIsNone(detail.name)
+        self.assertEqual(detail.source, SOURCE_OFFLINE_TRANSPORT)
+
+        with self.assertRaisesRegex(ContractDriftError, "does not match requested"):
+            ad.get_customer("CRM-MISMATCH")
+        with self.assertRaises(TransientUpstreamError) as ctx:
+            ad.get_customer("CRM-503")
+        self.assertEqual(ctx.exception.status, 503)
+        with self.assertRaisesRegex(ContractDriftError, "404"):
+            ad.get_customer("CRM-404")
+
+        # ReadonlyTransport get_customer source & synthetic-marker rejection
+        ro = ReadonlyTransport(lambda method, path, **kw: Response(200, {"id": "CRM-RO-9", "name": "脱敏客户"}))
+        ro_detail = CordysCRMAdapter(ro).get_customer("CRM-RO-9")
+        self.assertEqual((ro_detail.id, ro_detail.name, ro_detail.source), ("CRM-RO-9", "脱敏客户", SOURCE_READONLY_TRANSPORT))
+
+        ro_synth = ReadonlyTransport(
+            lambda method, path, **kw: Response(200, {"_fixture_marker": SYNTHETIC_MARKER, "id": "CRM-RO-9"})
+        )
+        with self.assertRaisesRegex(ContractDriftError, "synthetic-marked"):
+            CordysCRMAdapter(ro_synth).get_customer("CRM-RO-9")
+
 
 if __name__ == "__main__":
     unittest.main()

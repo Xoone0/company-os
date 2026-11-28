@@ -85,6 +85,7 @@ class CustomerPage:
 class CustomerDetail:
     id: str
     name: str | None = None
+    source: str = SOURCE_UNVERIFIED
 
 
 class CordysCRMAdapter:
@@ -93,10 +94,19 @@ class CordysCRMAdapter:
     def __init__(self, transport: Transport | None = None):
         self.transport = transport or OfflineTransport()
 
+    def _transport_source(self, body: Any) -> str:
+        if is_readonly_transport(self.transport) and isinstance(body, dict) and "_fixture_marker" in body:
+            raise ContractDriftError("readonly transport refuses synthetic-marked payload")
+        if is_offline_transport(self.transport):
+            return SOURCE_OFFLINE_TRANSPORT
+        if is_readonly_transport(self.transport):
+            return SOURCE_READONLY_TRANSPORT
+        return SOURCE_UNVERIFIED
+
     def list_request(self, current: int = 1, page_size: int = 20,
                      keyword: str | None = None) -> dict:
-        if current < 1 or page_size < 1:
-            raise ContractDriftError("current/pageSize must be positive")
+        if type(current) is not int or type(page_size) is not int or current < 1 or page_size < 1:
+            raise ContractDriftError("current/pageSize must be positive integers")
         body: dict[str, Any] = {"current": current, "pageSize": page_size}
         if keyword:
             body["keyword"] = keyword
@@ -106,7 +116,10 @@ class CordysCRMAdapter:
     def detail_request(self, customer_id: str) -> dict:
         if not isinstance(customer_id, str) or not customer_id.strip():
             raise ContractDriftError("customer_id must be a non-empty string")
-        path = DETAIL_PATH.format(id=quote(customer_id.strip(), safe=""))
+        cid = customer_id.strip()
+        if cid in {".", ".."}:
+            raise ContractDriftError("customer_id must not be a dot-segment")
+        path = DETAIL_PATH.format(id=quote(cid, safe=""))
         return {"method": "GET", "path": path, "json": None,
                 "header_names": list(AUTH_HEADER_NAMES)}
 
@@ -156,7 +169,25 @@ class CordysCRMAdapter:
         if not isinstance(cid, str) or not cid.strip():
             raise ContractDriftError("detail response requires non-empty string id (required by schema)")
         name = _normalize_optional_name(payload.get("name"), "detail name must be string or null")
-        return CustomerDetail(id=cid.strip(), name=name)
+        source = (SOURCE_SYNTHETIC_FIXTURE if payload.get("_fixture_marker") == SYNTHETIC_MARKER
+                  else SOURCE_UNVERIFIED)
+        return CustomerDetail(id=cid.strip(), name=name, source=source)
+
+    def get_customer(self, customer_id: str) -> CustomerDetail:
+        """Fetch and normalize a single customer detail record with fail-closed source & ID checks."""
+        req = self.detail_request(customer_id)
+        expected_id = customer_id.strip()
+        resp: Response = self.transport.request(
+            req["method"], req["path"], json_body=req["json"],
+            headers={name: "<not-provided>" for name in req["header_names"]})
+        _raise_for_http_status(resp.status, "CRM detail")
+        source = self._transport_source(resp.body)
+        detail = self.normalize_detail_response(resp.body)
+        if detail.id != expected_id:
+            raise ContractDriftError(
+                f"detail response id {detail.id!r} does not match requested {expected_id!r}"
+            )
+        return replace(detail, source=source)
 
     def list_customers(self, current: int = 1, page_size: int = 20,
                        keyword: str | None = None) -> CustomerPage:
@@ -165,15 +196,8 @@ class CordysCRMAdapter:
             req["method"], req["path"], json_body=req["json"],
             headers={name: "<not-provided>" for name in req["header_names"]})
         _raise_for_http_status(resp.status, "CRM list")
-        if is_readonly_transport(self.transport) and isinstance(resp.body, dict) and "_fixture_marker" in resp.body:
-            raise ContractDriftError("readonly transport refuses synthetic-marked payload")
         # The transport decides the source: a marker in a response body proves nothing.
-        if is_offline_transport(self.transport):
-            source = SOURCE_OFFLINE_TRANSPORT
-        elif is_readonly_transport(self.transport):
-            source = SOURCE_READONLY_TRANSPORT
-        else:
-            source = SOURCE_UNVERIFIED
+        source = self._transport_source(resp.body)
         return replace(self.normalize_list_response(resp.body), source=source)
 
     def list_all_customers(self, page_size: int = 20, keyword: str | None = None,

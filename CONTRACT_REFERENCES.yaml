@@ -22,7 +22,7 @@ contracts:
     enabled: false
   - contract_id: C-DELIVERY-001
     repository: company-os
-    provider_project: P05
+    provider_project: P05  # D3 Project Agent lead in P05, collaborating with D4 Technical Agent in P07
     consumer_project: P05
     contract_path: contracts/C-DELIVERY-001.md
     version: v0.1-candidate

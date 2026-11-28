@@ -35,6 +35,7 @@ from adapters.crm_adapter import (
     SOURCE_UNVERIFIED,
     SYNTHETIC_MARKER,
     CordysCRMAdapter,
+    CustomerDetail,
     CustomerPage,
     CustomerSummary,
     IncompleteCustomerListError,
@@ -59,7 +60,7 @@ SYNTHETIC_CROSSWALK_SOURCES = frozenset({
 _TICKET_ATTRS = tuple(attr for _, attr in C_TICKET_001_FIELD_PAIRS)
 _STRICT_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _ISO_TIMESTAMP_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?$"
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$"
 )
 
 
@@ -257,6 +258,7 @@ class MaintenanceReport:
     unmatched: list[dict[str, Any]]
     mapping_evidence: list[dict[str, Any]]
     warnings: list[dict[str, Any]]
+    construction_quarantined: tuple[dict[str, Any], ...] = ()
 
 
 def _validate_mode_and_sources(
@@ -348,6 +350,8 @@ def build_maintenance_report(
     crm_field_status: Mapping[str, str] | None = None,
     otobo_field_status: Mapping[str, str] | None = None,
     cross_system_status: str | None = None,
+    delivery_ledger: Any = None,
+    customer_details: Mapping[str, CustomerDetail] | None = None,
 ) -> MaintenanceReport:
     """Prioritize customer maintenance follow-ups directly from normalized domain objects."""
     if not isinstance(page, CustomerPage):
@@ -368,6 +372,14 @@ def build_maintenance_report(
         otobo_field_status=otobo_field_status,
         cross_system_status=cross_system_status,
     )
+
+    if delivery_ledger is not None:
+        if not hasattr(delivery_ledger, "mode") or not hasattr(delivery_ledger, "customer_contexts") or not hasattr(delivery_ledger, "construction_ticket_owners"):
+            raise TypeError("delivery_ledger must be a DeliveryLedger instance or None")
+        if delivery_ledger.mode != mode:
+            raise ExecutionModeError(
+                f"delivery_ledger mode {delivery_ledger.mode!r} does not match execution mode {mode!r}"
+            )
 
     if len(page.items) != page.total:
         raise IncompleteCustomerListError(
@@ -391,6 +403,37 @@ def build_maintenance_report(
         customers.append(record)
         customer_map[cid] = record
 
+    if customer_details is not None:
+        if not isinstance(customer_details, Mapping):
+            raise TypeError("customer_details must be a Mapping of customer_id -> CustomerDetail")
+        allowed_detail_sources = (
+            SYNTHETIC_SOURCES
+            if mode is ExecutionMode.SYNTHETIC_OFFLINE
+            else frozenset({SOURCE_READONLY_TRANSPORT})
+        )
+        for key_cid, detail in customer_details.items():
+            if not isinstance(detail, CustomerDetail):
+                raise TypeError("customer_details values must be CustomerDetail instances")
+            if detail.id != key_cid or key_cid not in customer_map:
+                raise MaintenanceContractError(
+                    f"customer_details entry {key_cid!r} does not match CustomerPage customer {detail.id!r}"
+                )
+            if detail.source not in allowed_detail_sources:
+                raise ExecutionModeError(
+                    f"customer detail {detail.id!r} source {detail.source!r} rejected under {mode.value}"
+                )
+            detail_name = detail.name if (isinstance(detail.name, str) and detail.name.strip()) else None
+            if customer_map[key_cid]["customer_name"] is None and detail_name is not None:
+                customer_map[key_cid]["customer_name"] = detail_name
+            elif (
+                customer_map[key_cid]["customer_name"] is not None
+                and detail_name is not None
+                and customer_map[key_cid]["customer_name"] != detail_name
+            ):
+                raise MaintenanceContractError(
+                    f"customer {key_cid!r} list name conflicts with detail name"
+                )
+
     for otobo_ref, crm_id in crosswalk.otobo_to_crm.items():
         if crm_id not in customer_map:
             raise MaintenanceContractError(
@@ -401,9 +444,14 @@ def build_maintenance_report(
     if not isinstance(vocab, TicketVocabularyMap):
         raise TypeError("vocabulary must be a TicketVocabularyMap or None")
 
+    construction_owners: Mapping[str, str] = (
+        delivery_ledger.construction_ticket_owners if delivery_ledger is not None else {}
+    )
+
     normalized_tickets: list[dict[str, str | None]] = []
     by_customer: dict[str, list[dict[str, str | None]]] = defaultdict(list)
     unmatched: list[dict[str, Any]] = []
+    quarantined_construction: list[dict[str, Any]] = []
     evidence: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     seen_ticket_owners: dict[str, str | None] = {}
@@ -429,6 +477,26 @@ def build_maintenance_report(
         pri = vocab.priority_map.get(raw_priority) if raw_priority is not None else None
         followup_on = _optional_ticket_str(t, "followup_on", idx, strip_blank=False)
         updated_at = _optional_ticket_str(t, "updated_at", idx, strip_blank=False)
+
+        if tid in construction_owners:
+            expected_crm = construction_owners[tid]
+            if mapped_crm_id is not None and mapped_crm_id != expected_crm:
+                raise MaintenanceContractError(
+                    f"construction ticket {tid!r} mapped customer {mapped_crm_id!r} conflicts with delivery project customer {expected_crm!r}"
+                )
+            quarantined_construction.append({
+                "input_index": idx,
+                "ticket_id": tid,
+                "crm_customer_id": expected_crm,
+                "reason": "C-DELIVERY-001 施工阶段工单已与售后维保工单隔离，不计入售后维保逾期",
+            })
+            warnings.append({
+                "record_index": idx,
+                "ticket_id": tid,
+                "kind": "construction_ticket_excluded",
+                "crm_customer_id": expected_crm,
+            })
+            continue
 
         ticket_record = {
             "ticket_id": tid,
@@ -573,9 +641,18 @@ def build_maintenance_report(
         if not selected and not conflict_ids:
             issues.append("缺少可核实工单状态")
 
+        d_ctx = (
+            delivery_ledger.customer_contexts.get(cid)
+            if delivery_ledger is not None
+            else None
+        )
+        if d_ctx is not None and d_ctx.review_issues:
+            issues.extend(d_ctx.review_issues)
+
         hard_uncertainty = (
             bool(conflict_ids)
             or not original
+            or (d_ctx is not None and bool(d_ctx.review_issues))
             or any(
                 phrase in issue
                 for issue in issues
@@ -616,8 +693,12 @@ def build_maintenance_report(
         status = f"已关联 {len(selected)} 张可去重工单；未解决 {len(open_tickets)}；已关闭 {closed_count}"
         if conflict_ids:
             status += f"；冲突 {len(conflict_ids)} 张未计数"
-        status += "；维保合同有效性未提供"
-        issues.append("需人工确认实际维保合同及客户负责人")
+        if d_ctx is not None and d_ctx.window_status == "ACTIVE":
+            status += f"；{d_ctx.service_note}"
+            issues.append("需人工确认客户负责人")
+        else:
+            status += f"；{d_ctx.service_note if d_ctx is not None else '维保合同有效性未提供'}"
+            issues.append("需人工确认实际维保合同及客户负责人")
 
         rows.append({
             "customer_id": cid,
@@ -644,6 +725,7 @@ def build_maintenance_report(
         unmatched=unmatched,
         mapping_evidence=evidence,
         warnings=warnings,
+        construction_quarantined=tuple(quarantined_construction),
     )
 
 
@@ -662,6 +744,8 @@ def build_maintenance_report_from_crm(
     crm_field_status: Mapping[str, str] | None = None,
     otobo_field_status: Mapping[str, str] | None = None,
     cross_system_status: str | None = None,
+    delivery_ledger: Any = None,
+    include_customer_details: bool = False,
 ) -> MaintenanceReport:
     """Read all customers via `CordysCRMAdapter` and run domain maintenance prioritization."""
     if not isinstance(adapter, CordysCRMAdapter):
@@ -685,6 +769,10 @@ def build_maintenance_report_from_crm(
         raise ExecutionModeError(f"unsupported execution mode {mode!r}")
 
     page = adapter.list_all_customers(page_size=page_size, max_pages=max_pages)
+    details_map: dict[str, CustomerDetail] | None = None
+    if include_customer_details:
+        details_map = {item.id: adapter.get_customer(item.id) for item in page.items}
+
     return build_maintenance_report(
         page,
         tickets,
@@ -698,6 +786,8 @@ def build_maintenance_report_from_crm(
         crm_field_status=crm_field_status,
         otobo_field_status=otobo_field_status,
         cross_system_status=cross_system_status,
+        delivery_ledger=delivery_ledger,
+        customer_details=details_map,
     )
 
 

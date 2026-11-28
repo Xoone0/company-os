@@ -36,6 +36,7 @@
 |CRM|`tests/test_crm_adapter.py`|
 |BR|`tests/test_compat_bridge.py`|
 |MS|`tests/test_maintenance_service.py`|
+|HD|`tests/test_handover_delivery_service.py`|
 |CP|`compatibility/company_maintenance_offline_compat_v0_1/tests/test_compat.py`|
 |FU|`compatibility/company_maintenance_followup_v0/tests/test_followup_v0.py`|
 
@@ -159,7 +160,7 @@
 3. **带时间的日期格式（已新增受控配置开关）。** 冻结黄金基准 `followup_v0.py` 保持仅接受 `YYYY-MM-DD`（`FU#24–25`）；新领域服务 `maintenance_service.py` 与 P07 `OTOBOAdapter` 默认同样保持严格 `YYYY-MM-DD`，并支持显式开启 `normalize_iso_timestamps=True`（及 `timestamp_tz` 时区转换，无偏移时间戳在指定时区时保持 Fail-Closed 转人工核实，`MS#04`、`OTOBO#32`）。
 4. **HTTP 暂态错误与契约漂移混同（已拆分修复）。** HTTP `429`、`502`、`503` 现抛出独立的 `TransientUpstreamError(TransportError)`（翻页中途同样立即中止），与 `401/403/404/500` 等抛出的 `ContractDriftError` 明确区分（`CRM#42–43`）。
 5. **纯空白客户名未判空（已统一判空修复）。** `CordysCRMAdapter`、`compat_bridge.py` 与 `maintenance_service.py` 统一将 `""`、`"   "`、`"\t\n"` 归一为 `None`，报告输出 `[未提供名称]`（`CRM#44`、`BR#28`、`MS#01`；冻结 `followup_v0.py` 单测 `FU#26` 原样保留）。
-6. **详情接口没有接入流程（待业务确认）。** `detail_request` 和 `normalize_detail_response` 已就绪，是否需拉取详情字段见 [docs/PRODUCTION_READINESS.md](../../../docs/PRODUCTION_READINESS.md) 清单 A4。
+6. **详情接口读取闭环（已补齐代码路径，生产扩展字段待确认）。** `CordysCRMAdapter.get_customer` 已实现完整读取、来源标记与响应 ID 一致性校验，并通过可选参数 `include_customer_details=True` / `customer_details` 接入 `maintenance_service.py`（列表缺失客户名时补全，列表与详情名称冲突时拒收，`CRM#47`、`HD#06–07`）；真实生产是否需拉取维保合同等扩展字段见 [docs/PRODUCTION_READINESS.md](../../../docs/PRODUCTION_READINESS.md) 清单 A4。
 
 ## 9. 失败路径的断言覆盖
 
@@ -184,8 +185,8 @@
 ## 10. 待 owner 确认
 
 1. owner 已决定报告必须覆盖全部客户（2026-11-04）。CRM 的真实分页行为、单页上限，以及 500 页的上限是否合适，仍待确认。
-2. 桥接层现在拒绝非合成来源（发现 2）。接入真实 CRM 时，真实数据路径和报告的 `provenance` 写法要另立任务确定。
-3. 真实工单的状态、优先级枚举和时间格式，由 P07 通过 C-TICKET-001 确认。
+2. 受控只读路径（`ExecutionMode.READONLY_VERIFIED`）与脱敏 `provenance` 格式（`readonly_verified:CRM/<id> ; readonly_verified:OTOBO/<ids>`）已在 `maintenance_service.py` 预留落地；是否满足内部审计要求见 [docs/PRODUCTION_READINESS.md](../../../docs/PRODUCTION_READINESS.md) 清单 A8。
+3. 真实工单的状态、优先级枚举和时间格式，由 P07 通过 [C-TICKET-001](../../../contracts/C-TICKET-001.md) 确认。
 4. 客户对应表的来源和维护人。
 5. 14 天阈值、P1/P2/P3 规则是否符合业务要求。
 6. `evidence/crm_openapi_20261028.json` 的归档位置，以便复核「源 schema」结论。

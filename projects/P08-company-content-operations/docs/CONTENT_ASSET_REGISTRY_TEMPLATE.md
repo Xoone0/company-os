@@ -3,8 +3,8 @@
 - 任务：P08 BACKLOG 第 1 项 / NEXT_ACTIONS（对齐公司业务线 `D5 知识运营域` 与主流程第 7 步 `归档总结`）
 - project_id：P08，域 `COMPANY`（严格排除个人成长线及私人身份信息；与 P01 AI PPT 数字商品保持独立边界）
 - 输入版本：company-os `02e1bbb`
-- 状态：待复核。本草案由 Antigravity 编写，需另一 Agent 独立复核并交由能确认内容权利的业务负责人审核。
-- 依据：P08 项目交接档案与全合成示例（标记 `COMPANY_OS_SYNTHETIC_ONLY_V0`）。本草案不代表真实历史活动已核验或已获对外发布许可。
+- 状态：已独立复核（见 [独立复核记录](../../../docs/INDEPENDENT_REVIEW_LOG.md)），并已由离线校验器 [`registry_validator.py`](../modules/content-registry/registry_validator.py) 代码化强制；真实活动权利仍待内容权利人与业务负责人审核。
+- 依据：P08 项目交接档案与全合成示例（`data_marker: COMPANY_OS_SYNTHETIC_ONLY_V0`）。本草案不代表真实历史活动已核验或已获对外发布许可。
 
 ---
 
@@ -17,10 +17,10 @@
 
 | 阶段 | 核心产出与登记要素 | Fail-Closed 门禁规则 |
 |---|---|---|
-| **1. 选题立项** | 活动编号、能碳主题、目标受众、立项来源、负责角色（owner） | 未明确属于 `COMPANY` 域或混入个人成长线内容的选题不予立项 |
+| **1. 选题立项** | 活动编号、能碳主题、目标受众、立项来源、负责角色（owner） | 未明确属于 `COMPANY` 域或混入非公司业务线路内容的选题不予立项 |
 | **2. 讲义编制** | 讲义版本、章节结构、引用政策/标准出处、案例脱敏状态、素材清单 | 含真实客户名称、未授权第三方图表或生产截图的讲义不得进入代码仓 |
 | **3. 直播脚本** | 直播脚本版本、时长与环节、主讲/主持角色、拟发布渠道、排期 | 未确认渠道与主讲肖像/声音许可时，全部标记为 `UNKNOWN` |
-| **4. 发布前审核** | 内容权利审核人、技术合规审核人、素材许可核对结论、对外发布状态 | **只要任一素材许可、审核人或 owner 为 `UNKNOWN` / `UNVERIFIED`，对外发布状态强制锁定为 `HOLD_FOR_REVIEW`（禁止对外发布）** |
+| **4. 发布前审核** | 内容权利审核人、技术合规审核人、素材许可核对结论、对外发布状态 | **只要任一素材许可、审核人或 owner 为 `UNKNOWN` / `UNVERIFIED`（或演示数据），`review_decision` 强制锁定为 `HOLD_FOR_REVIEW`，`external_publish_state` 锁定为 `BLOCKED_PENDING_RIGHTS_REVIEW`（禁止对外发布）** |
 | **5. 归档总结** | 可追溯版本链、可移交产物引用、归档位置（如 D5 Wiki.js / 受控档案库） | 仅将脱敏元数据、索引与获批自有模板留存仓内；原始音视频录像与嘉宾协议留在授权业务系统 |
 
 ---
@@ -53,7 +53,7 @@
 
 ## 3. 全合成示例登记单（虚构活动 `SYNTH-P08-2026-001`）
 
-> **声明**：以下为验证登记流程闭环而构造的**全合成虚构活动**（`_fixture_marker: COMPANY_OS_SYNTHETIC_ONLY_V0`），不代表公司已举办该场讲座或拥有对应外部渠道。
+> **声明**：以下为验证登记流程闭环而构造的**全合成虚构活动**（`data_marker: COMPANY_OS_SYNTHETIC_ONLY_V0`，对应夹具 [`p08_synthetic_registry.json`](../../../tests/fixtures/content/p08_synthetic_registry.json)），不代表公司已举办该场讲座或拥有对应外部渠道。
 
 ### 3.1 主登记卡（选题 → 讲义 → 直播脚本 → 审核 → 归档）
 

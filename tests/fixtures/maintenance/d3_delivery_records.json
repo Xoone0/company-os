@@ -1,0 +1,33 @@
+{
+  "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "_contract_id": "C-DELIVERY-001",
+  "_contract_version": "v0.1-candidate",
+  "records": [
+    {
+      "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+      "project_id": "PRJ-FAKE-2026-001",
+      "handover_id": "HO-FAKE-2026-001",
+      "crm_customer_id": "CRM-FAKE-01",
+      "delivery_stage": "accepted",
+      "construction_ticket_refs": ["OTO-BUILD-FAKE-01"],
+      "acceptance_ref": "ACC-FAKE-2026-001",
+      "accepted_on": "2026-10-25",
+      "maintenance_start_on": "2026-10-26",
+      "maintenance_end_on": "2027-10-25",
+      "archive_handoff_ref": "UNKNOWN"
+    },
+    {
+      "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+      "project_id": "PRJ-FAKE-2026-002",
+      "handover_id": "HO-FAKE-2026-002",
+      "crm_customer_id": "CRM-FAKE-02",
+      "delivery_stage": "accepted",
+      "construction_ticket_refs": [],
+      "acceptance_ref": "ACC-FAKE-2026-002",
+      "accepted_on": "2025-10-15",
+      "maintenance_start_on": "2025-10-16",
+      "maintenance_end_on": "2026-10-15",
+      "archive_handoff_ref": "synthetic://d5/wiki/PRJ-FAKE-2026-002"
+    }
+  ]
+}

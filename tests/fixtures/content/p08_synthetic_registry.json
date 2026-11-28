@@ -1,0 +1,83 @@
+{
+  "asset_registry_id": "SYNTH-P08-2026-001",
+  "domain": "COMPANY",
+  "data_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "topic_title": "《工业园区能碳监测与配额盘查实务（虚构示例讲座）》",
+  "target_audience": "制造业厂务与园区能碳管理岗位（合成受众画像）",
+  "content_owner": "UNKNOWN",
+  "topic_source": "内部合成示例选题（基于公开能碳通识框架虚构，不含真实客户项目资料）",
+  "slides_artifact_ref": "synthetic://p08/2026/SYNTH-P08-2026-001/slides_outline_v0.2.md",
+  "case_desensitization": "SYNTHETIC_ONLY",
+  "script_artifact_ref": "synthetic://p08/2026/SYNTH-P08-2026-001/live_script_v0.2.md",
+  "planned_channels": "UNKNOWN",
+  "schedule_window": "UNKNOWN",
+  "license_status": "SYNTHETIC_DEMO_ONLY",
+  "pre_release_reviewer": "UNKNOWN",
+  "review_decision": "HOLD_FOR_REVIEW",
+  "external_publish_state": "BLOCKED_PENDING_RIGHTS_REVIEW",
+  "current_version": "v0.3-synth",
+  "archive_index_ref": "UNKNOWN",
+  "version_history": [
+    {
+      "version": "v0.1-synth",
+      "date": "2026-11-10",
+      "actor_role": "Content Planning Agent",
+      "stage": "1. 选题立项",
+      "input_ref": "synthetic_topic_brief",
+      "output_ref": "synthetic://p08/2026/SYNTH-P08-2026-001/topic_brief_v0.1.md",
+      "summary": "建立虚构讲座选题、受众定义与合规边界声明"
+    },
+    {
+      "version": "v0.2-synth",
+      "date": "2026-11-14",
+      "actor_role": "Content Authoring Agent",
+      "stage": "2. 讲义编制 / 3. 直播脚本",
+      "input_ref": "synthetic://p08/2026/SYNTH-P08-2026-001/topic_brief_v0.1.md",
+      "output_ref": "synthetic://p08/2026/SYNTH-P08-2026-001/live_script_v0.2.md",
+      "summary": "完成 45 分钟合成讲义提纲与直播串词脚本"
+    },
+    {
+      "version": "v0.3-synth",
+      "date": "2026-11-17",
+      "actor_role": "Review & Archive Agent",
+      "stage": "4. 发布前审核 / 5. 归档总结",
+      "input_ref": "synthetic://p08/2026/SYNTH-P08-2026-001/live_script_v0.2.md",
+      "output_ref": "projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md",
+      "summary": "核对素材许可并锁定为 HOLD_FOR_REVIEW / BLOCKED_PENDING_RIGHTS_REVIEW"
+    }
+  ],
+  "materials": [
+    {
+      "material_id": "MAT-01",
+      "material_type": "讲义正文与直播串词框架",
+      "stage": "讲义 / 脚本",
+      "source_note": "仓内合成编写（COMPANY_OS_SYNTHETIC_ONLY_V0）",
+      "license_status": "SYNTHETIC_DEMO_ONLY",
+      "external_publish_allowed": false
+    },
+    {
+      "material_id": "MAT-02",
+      "material_type": "虚构园区能耗核算算例表",
+      "stage": "讲义",
+      "source_note": "人工构造的合成数值",
+      "license_status": "SYNTHETIC_DEMO_ONLY",
+      "external_publish_allowed": false
+    },
+    {
+      "material_id": "MAT-03",
+      "material_type": "第三方行业报告配图/字体",
+      "stage": "讲义",
+      "source_note": "UNKNOWN",
+      "license_status": "UNKNOWN",
+      "external_publish_allowed": false
+    },
+    {
+      "material_id": "MAT-04",
+      "material_type": "主讲人/嘉宾肖像、声音与录播文件",
+      "stage": "直播 / 归档",
+      "source_note": "UNKNOWN（留在授权业务系统，不入代码仓）",
+      "license_status": "UNKNOWN",
+      "external_publish_allowed": false
+    }
+  ]
+}
