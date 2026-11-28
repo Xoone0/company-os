@@ -4,11 +4,31 @@ contracts:
     repository: company-os
     provider_project: P07
     consumer_project: P05
-    contract_path: projects/P07-after-sales-otobo/contracts/ticket-read
-    version: PENDING
+    contract_path: contracts/C-TICKET-001.md
+    version: v0.1-candidate
     immutable_revision: PENDING
     artifact_sha256: PENDING
     evidence_status: PARTIAL
+    enabled: false
+  - contract_id: C-HANDOVER-001
+    repository: company-os
+    provider_project: P05
+    consumer_project: P05
+    contract_path: contracts/C-HANDOVER-001.md
+    version: v0.1-candidate
+    immutable_revision: PENDING
+    artifact_sha256: PENDING
+    evidence_status: PENDING
+    enabled: false
+  - contract_id: C-DELIVERY-001
+    repository: company-os
+    provider_project: P05
+    consumer_project: P05
+    contract_path: contracts/C-DELIVERY-001.md
+    version: v0.1-candidate
+    immutable_revision: PENDING
+    artifact_sha256: PENDING
+    evidence_status: PENDING
     enabled: false
   - contract_id: C-GOV-001
     repository: w-ecosystem

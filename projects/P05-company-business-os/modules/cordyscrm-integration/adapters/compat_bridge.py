@@ -41,8 +41,11 @@ def crm_page_to_compat_payload(page: CustomerPage) -> dict:
             f"bridge requires all customers: got {len(page.items)} of {page.total}")
     items = []
     for c in page.items:
-        # Keep None when the source omitted the optional name: never invent text.
-        items.append({"id": c.id, "name": c.name})
+        if c.name is not None and not isinstance(c.name, str):
+            raise TypeError("CustomerSummary.name must be str or None")
+        clean_name = c.name if (isinstance(c.name, str) and c.name.strip()) else None
+        # Keep None when the source omitted or blanked the optional name: never invent text.
+        items.append({"id": c.id, "name": clean_name})
     return {"_fixture_marker": SYNTHETIC_MARKER,
             "items": items, "total": page.total}
 

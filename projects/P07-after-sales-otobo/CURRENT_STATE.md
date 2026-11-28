@@ -1,10 +1,9 @@
 # P07 当前状态
 
-- PASS　18 项合成适配器专项测试通过（原 8 项 + 失败路径补充 8 项 `OTOBO#22–29` + 边界特征锁 2 项 `OTOBO#30–31`），覆盖全部 11 处 `ContractUnavailableError` 拒绝分支、显式参数、合成响应规范化、未匹配客户转人工及当前边界特征。跨系统字段有效性守卫另由 P05 对应测试覆盖。
+- PASS　`19` 项合成适配器专项测试通过（`OTOBO#14–32`），覆盖全部 `ContractUnavailableError` 拒绝分支、`get_request` 前导 `"/"` 强制校验与 `ticket_id` URL 百分号编码（`OTOBO#31`）、受控 ISO-8601 时间戳归一化配置开关（`OTOBO#32`）及未匹配客户转 `ManualReview`。
 - CLOSED　本轮自有适配器/测试的本地路径整理与来源登记。
-- PASS　2026-11-17 由 Antigravity 在输入 `02e1bbb` 上完成 [候选 C-TICKET-001 只读契约草案](docs/C_TICKET_001_CANDIDATE.md) 并补齐 8 项失败路径合成测试（`OTOBO#22–29`），只加文档与测试，未改产品代码。`python -B tools/check_offline.py` 退出码 0，P07 16 项及全仓四组 54、23、33、16 项（共 126 项）通过（CPython 3.11.2）；在临时副本中破坏对应检查 14 处，目标测试均失败。待独立复核。
-- PASS　2026-11-23 由 Antigravity 在输入 `cc3e9d7` 上补充 `OTOBO#30–31` 共 2 项边界特征测试（只加测试，未改产品代码），锁定第 3 节第 3、5 项当前行为。`python -B tools/check_offline.py` 退出码 0，P07 18 项及全仓四组 `62 + 26 + 33 + 18 = 139` 项通过（CPython 3.11.2）。待独立复核。
-- OPEN　P05 侧已在 `company-os#10` 完成消费者端离线桥接（`compat_bridge.otobo_tickets_to_compat_payload` 与 `BR#22–27`，待独立复核）；[候选 C-TICKET-001 草案](docs/C_TICKET_001_CANDIDATE.md) 第 3 节第 2–5 项边界差异及真实字段字典/版本化规则待 P05/P07 双方与 owner 审核。
-- BLOCKED　当前 GenericInterface 脱敏契约、正式 SLA 和生产定制来源未取得。独立 OTOBO 系统生产源码与部署权威 UNKNOWN。此前历史接口测试的存在不能证明当前配置。
+- PASS　2026-11-17 至 2026-11-23 完成候选 `C-TICKET-001` 初稿与 `OTOBO#22–31` 测试补充（输入 `02e1bbb` → `cc3e9d7`）。
+- PASS　2026-11-27 由 Antigravity 在输入 `149ab84` 上将契约统一收拢至顶层 [contracts/C-TICKET-001.md](../../contracts/C-TICKET-001.md)，为 `OTOBOAdapter.get_request` 补齐前导 `"/"` 校验与 `urllib.parse.quote(..., safe="")` 编码，新增 `normalize_search_response(..., normalize_iso_timestamps=..., timestamp_tz=...)` 受控开关，并与 P05 `maintenance_service.py` 及 `mapping.py`（统一 `ticket_id`）完成端到端对齐。`python -B tools/check_offline.py` 退出码 0，全仓 `75 + 26 + 33 + 19 = 153` 项通过（CPython 3.12），31 处破坏性变异全部捕获。待另一 Agent 独立复核。
+- BLOCKED　当前 `GenericInterface` 脱敏契约、正式 SLA 和生产定制来源未取得（采集入口见 [docs/PRODUCTION_READINESS.md](../../docs/PRODUCTION_READINESS.md) 清单 B）。独立 OTOBO 系统生产源码与部署权威 UNKNOWN。
 
 数据边界包括真实工单、联系人、附件、数据库、认证配置、日志及第三方完整产品。仓内使用显式合成样例。

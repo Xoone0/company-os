@@ -12,7 +12,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from adapters import (ContractDriftError, CordysCRMAdapter, IncompleteCustomerListError, MockTransport, OfflineNetworkDisabled, OfflineTransport, Response, UnverifiedFieldError, require_verified)
+from adapters import (
+    C_TICKET_001_FIELD_PAIRS,
+    CRM_FIELD_STATUS,
+    OTOBO_FIELD_STATUS,
+    REQUIRED_CRM_FIELDS,
+    REQUIRED_OTOBO_FIELDS,
+    SOURCE_READONLY_TRANSPORT,
+    TRANSIENT_HTTP_STATUSES,
+    ContractDriftError,
+    CordysCRMAdapter,
+    IncompleteCustomerListError,
+    MockTransport,
+    OfflineNetworkDisabled,
+    OfflineTransport,
+    ReadonlyTransport,
+    ReadonlyViolationError,
+    Response,
+    TransientUpstreamError,
+    TransportError,
+    UnverifiedFieldError,
+    is_readonly_transport,
+    require_verified,
+    require_verified_for_readonly,
+)
 from adapters.crm_adapter import (AUTH_HEADER_NAMES, SOURCE_OFFLINE_TRANSPORT, SOURCE_SYNTHETIC_FIXTURE,
                                   SOURCE_UNVERIFIED, SYNTHETIC_MARKER)
 
@@ -164,6 +187,10 @@ class MockTransportSubclass(MockTransport):
     pass
 
 
+class ReadonlyTransportSubclass(ReadonlyTransport):
+    pass
+
+
 class ListAllCustomersTests(unittest.TestCase):
     def test_25_reads_every_page_in_order(self):
         mt = paged_transport([{"list": rows("A", "B"), "total": 5}, {"list": rows("C", "D"), "total": 5},
@@ -265,10 +292,148 @@ class CustomerSourceTests(unittest.TestCase):
         mt = MockTransportSubclass({("POST", "/account/page"): {"list": rows("A"), "total": 1}})
         self.assertEqual(CordysCRMAdapter(mt).list_customers().source, SOURCE_UNVERIFIED)
 
-    def test_42_finding_4_http_503_and_429_raise_contract_drift(self):
-        """第 8 节发现 4：503/429/401 等非 200 状态当前统一抛 ContractDriftError，未与接口漂移区分。"""
-        for status in (401, 429, 503):
-            with self.subTest(status=status):
+    def test_42_finding_4_http_429_502_503_raise_transient_upstream_distinct_from_drift(self):
+        """第 8 节发现 4 修复：429/502/503 拆分为 TransientUpstreamError，401/403/404/500 仍为 ContractDriftError。"""
+        self.assertEqual(TRANSIENT_HTTP_STATUSES, frozenset({429, 502, 503}))
+        self.assertTrue(issubclass(TransientUpstreamError, TransportError))
+        self.assertFalse(issubclass(TransientUpstreamError, ContractDriftError))
+        for status in (429, 502, 503):
+            with self.subTest(transient_status=status):
                 mt = MockTransport({("POST", "/account/page"): Response(status, {"error": "unavailable"})})
+                with self.assertRaisesRegex(TransientUpstreamError, f"CRM list transient HTTP status {status}") as ctx:
+                    CordysCRMAdapter(mt).list_customers()
+                self.assertEqual(ctx.exception.status, status)
+                self.assertNotIsInstance(ctx.exception, ContractDriftError)
+        for status in (401, 403, 404, 500, 504):
+            with self.subTest(drift_status=status):
+                mt = MockTransport({("POST", "/account/page"): Response(status, {"error": "drift"})})
                 with self.assertRaisesRegex(ContractDriftError, f"CRM list HTTP status {status}"):
                     CordysCRMAdapter(mt).list_customers()
+
+    def test_43_transient_upstream_error_on_later_page_fails_closed(self):
+        for status in (429, 502, 503):
+            with self.subTest(status=status):
+                pages = [Response(200, {"list": rows("A"), "total": 2}), Response(status, {})]
+                mt = MockTransport({("POST", "/account/page"): lambda body, p=pages: p[body["current"] - 1]})
+                with self.assertRaises(TransientUpstreamError) as ctx:
+                    CordysCRMAdapter(mt).list_all_customers(page_size=1)
+                self.assertEqual(ctx.exception.status, status)
+        with self.assertRaises(TypeError):
+            TransientUpstreamError(True)  # bool is not accepted as HTTP status int
+
+    def test_44_finding_5_whitespace_customer_name_normalized_to_none(self):
+        adapter = CordysCRMAdapter()
+        for blank in ("", "   ", "\t\n "):
+            with self.subTest(blank=blank):
+                page = adapter.normalize_list_response({"list": [{"id": "CRM-1", "name": blank}], "total": 1})
+                self.assertIsNone(page.items[0].name)
+                detail = adapter.normalize_detail_response({"id": "CRM-1", "name": blank})
+                self.assertIsNone(detail.name)
+        for invalid in (123, ["name"]):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ContractDriftError):
+                    adapter.normalize_list_response({"list": [{"id": "CRM-1", "name": invalid}], "total": 1})
+                with self.assertRaises(ContractDriftError):
+                    adapter.normalize_detail_response({"id": "CRM-1", "name": invalid})
+
+    def test_45_mapping_unifies_ticket_id_and_readonly_verification_gate(self):
+        self.assertIn("ticket_id", OTOBO_FIELD_STATUS)
+        self.assertNotIn("TicketID", OTOBO_FIELD_STATUS)
+        self.assertEqual(REQUIRED_OTOBO_FIELDS, tuple(attr for _, attr in C_TICKET_001_FIELD_PAIRS))
+        with self.assertRaisesRegex(UnverifiedFieldError, r"otobo\.ticket_id.*status=UNVERIFIED"):
+            require_verified("otobo", "ticket_id")
+        with self.assertRaisesRegex(UnverifiedFieldError, r"otobo\.TicketID.*status=None"):
+            require_verified("otobo", "TicketID")
+        with self.assertRaisesRegex(UnverifiedFieldError, "unknown system"):
+            require_verified("unknown", "id")
+        with self.assertRaises(UnverifiedFieldError):
+            require_verified_for_readonly()
+
+        verified_otobo = {field: "VERIFIED_SCHEMA" for field in REQUIRED_OTOBO_FIELDS}
+        with self.assertRaisesRegex(UnverifiedFieldError, r"crosswalk\.customer_link"):
+            require_verified_for_readonly(otobo_status=verified_otobo)
+        for missing_field in REQUIRED_OTOBO_FIELDS:
+            partial_otobo = dict(verified_otobo)
+            partial_otobo[missing_field] = "UNVERIFIED"
+            with self.assertRaisesRegex(UnverifiedFieldError, f"otobo\\.{missing_field}"):
+                require_verified_for_readonly(
+                    otobo_status=partial_otobo,
+                    cross_system_status="VERIFIED_SCHEMA",
+                )
+        for missing_crm in REQUIRED_CRM_FIELDS:
+            partial_crm = dict(CRM_FIELD_STATUS)
+            partial_crm[missing_crm] = "UNVERIFIED"
+            with self.assertRaisesRegex(UnverifiedFieldError, f"crm\\.{missing_crm}"):
+                require_verified_for_readonly(
+                    crm_status=partial_crm,
+                    otobo_status=verified_otobo,
+                    cross_system_status="VERIFIED_SCHEMA",
+                )
+        require_verified_for_readonly(
+            otobo_status=verified_otobo,
+            cross_system_status="VERIFIED_SCHEMA",
+        )
+
+    def test_46_readonly_transport_enforces_method_allowlist_and_tags_source(self):
+        for forbidden_inner in (OfflineTransport(), MockTransport({}), None, "not-callable"):
+            with self.subTest(inner=type(forbidden_inner).__name__):
+                with self.assertRaises(TypeError):
+                    ReadonlyTransport(forbidden_inner)
+        with self.assertRaises(ValueError):
+            ReadonlyTransport(lambda *a, **kw: Response(200, {}), allowed_post_paths=("account/page",))
+
+        def fake_sender(method, path, *, json_body=None, headers=None):
+            if method == "POST" and path == "/account/page":
+                return Response(200, {"list": rows("CRM-RO-1"), "total": 1})
+            return Response(200, {"id": "CRM-RO-1", "name": "脱敏客户甲"})
+
+        ro = ReadonlyTransport(fake_sender)
+        self.assertTrue(is_readonly_transport(ro))
+        page = CordysCRMAdapter(ro).list_all_customers()
+        self.assertEqual(page.source, SOURCE_READONLY_TRANSPORT)
+        self.assertEqual(ro.calls[0], {
+            "method": "POST",
+            "path": "/account/page",
+            "header_names": sorted(AUTH_HEADER_NAMES),
+        })
+        self.assertEqual(ro.request("GET", "/account/get/CRM-RO-1").status, 200)
+
+        class DelegateTransport:
+            def request(self, method, path, *, json_body=None, headers=None):
+                return fake_sender(method, path, json_body=json_body, headers=headers)
+
+        ro_obj = ReadonlyTransport(DelegateTransport())
+        self.assertEqual(ro_obj.request("GET", "/account/get/CRM-RO-1", headers={"X-AUTH-TOKEN": "TOP-SECRET-VAL"}).status, 200)
+        self.assertNotIn("TOP-SECRET-VAL", repr(ro_obj.calls))
+
+        for bad_method, bad_path, body in (
+            ("DELETE", "/account/get/CRM-RO-1", None),
+            ("PUT", "/account/get/CRM-RO-1", {"name": "x"}),
+            ("PATCH", "/account/get/CRM-RO-1", {"name": "x"}),
+            ("POST", "/account/delete", {"id": "CRM-RO-1"}),
+            ("GET", "/account/get/CRM-RO-1", {"unexpected": True}),
+            ("GET", "relative/path", None),
+            (123, "/account/get/CRM-RO-1", None),
+        ):
+            with self.subTest(method=bad_method, path=bad_path):
+                with self.assertRaises(ReadonlyViolationError):
+                    ro.request(bad_method, bad_path, json_body=body)  # type: ignore[arg-type]
+
+        for bad_return in ({"raw": "dict"}, Response(True, {})):  # type: ignore[arg-type]
+            ro_bad_ret = ReadonlyTransport(lambda *a, r=bad_return, **kw: r)
+            with self.assertRaises(TransportError):
+                ro_bad_ret.request("GET", "/account/get/CRM-RO-1")
+
+        ro_marked = ReadonlyTransport(
+            lambda *a, **kw: Response(200, {"_fixture_marker": SYNTHETIC_MARKER, "list": rows("X"), "total": 1})
+        )
+        with self.assertRaisesRegex(ContractDriftError, "synthetic-marked"):
+            CordysCRMAdapter(ro_marked).list_customers()
+
+        ro_sub = ReadonlyTransportSubclass(fake_sender)
+        self.assertFalse(is_readonly_transport(ro_sub))
+        self.assertEqual(CordysCRMAdapter(ro_sub).list_customers().source, SOURCE_UNVERIFIED)
+
+
+if __name__ == "__main__":
+    unittest.main()

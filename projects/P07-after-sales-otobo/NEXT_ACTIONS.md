@@ -1,8 +1,8 @@
 # P07 下一项工作
 
-候选 C-TICKET-001 只读契约草案、「已由测试覆盖/仍需管理员证据」对照表及 `OTOBO#22–29` 失败路径测试已完成，见 [docs/C_TICKET_001_CANDIDATE.md](docs/C_TICKET_001_CANDIDATE.md)。下一项可执行任务按顺序：
+顶层 [contracts/C-TICKET-001.md](../../contracts/C-TICKET-001.md) 收拢、`OTOBOAdapter.get_request` 前导 `"/"` 校验与 URL 编码、受控 ISO 时间戳归一化开关（`OTOBO#31–32`）及 P05 `maintenance_service.py` 直连消费已完成。下一项可执行任务按顺序：
 
-1. 交给熟悉契约的另一 Agent 独立复核 [docs/C_TICKET_001_CANDIDATE.md](docs/C_TICKET_001_CANDIDATE.md)、新增测试 `OTOBO#22–31` 及 P05 侧对应离线桥接（`company-os#10`、`BR#22–27`）。先从仓库根运行 `python -B tools/check_offline.py`（全仓 139 项、P07 18 项应通过），抽查每条断言及第 3 节与 P05 的边界差异。
-2. 在 P05 侧已落地消费者离线桥接（`otobo_tickets_to_compat_payload`）的基础上，按 [生产解阻塞清单（清单 B）](../P05-company-business-os/docs/PRODUCTION_UNBLOCKING_CHECKLIST.md) 收集 OTOBO `GenericInterface` 脱敏契约、正式 SLA 及第 3 节第 2–5 项边界收敛决定。
+1. 交给熟悉契约的另一 Agent 独立复核顶层 [contracts/C-TICKET-001.md](../../contracts/C-TICKET-001.md)、`otobo_adapter.py` 边界加固（`OTOBO#31–32`）及 P05 侧领域编排直连测试（`MS#01–09`）。先从仓库根运行 `python -B tools/check_offline.py`（全仓 `153` 项、P07 `19` 项应全部通过）。
+2. 按顶层 [docs/PRODUCTION_READINESS.md](../../docs/PRODUCTION_READINESS.md) 清单 B 收集 OTOBO `GenericInterface` 脱敏契约与正式售后 SLA 口径，解锁 `OTOBO_FIELD_STATUS` 的受控只读核验。
 
 不需要连接任何生产端点。真实字段或 SLA 有待业务权利人提供脱敏材料后再补。

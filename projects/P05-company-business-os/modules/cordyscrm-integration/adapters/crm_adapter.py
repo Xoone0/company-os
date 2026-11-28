@@ -16,7 +16,15 @@ from dataclasses import dataclass, replace
 from urllib.parse import quote
 from typing import Any
 
-from .transport import OfflineTransport, Response, Transport, is_offline_transport
+from .transport import (
+    TRANSIENT_HTTP_STATUSES,
+    OfflineTransport,
+    Response,
+    TransientUpstreamError,
+    Transport,
+    is_offline_transport,
+    is_readonly_transport,
+)
 
 
 class ContractDriftError(ValueError):
@@ -39,7 +47,23 @@ MAX_LIST_PAGES = 500
 SYNTHETIC_MARKER = "COMPANY_OS_SYNTHETIC_ONLY_V0"
 SOURCE_SYNTHETIC_FIXTURE = "synthetic_fixture"
 SOURCE_OFFLINE_TRANSPORT = "offline_transport"
+SOURCE_READONLY_TRANSPORT = "readonly_transport"
 SOURCE_UNVERIFIED = "unverified"
+
+
+def _normalize_optional_name(name: Any, error_message: str) -> str | None:
+    if name is None:
+        return None
+    if not isinstance(name, str):
+        raise ContractDriftError(error_message)
+    return name if name.strip() else None
+
+
+def _raise_for_http_status(status: int, operation: str) -> None:
+    if status in TRANSIENT_HTTP_STATUSES:
+        raise TransientUpstreamError(status, f"{operation} transient HTTP status {status}")
+    if status != 200:
+        raise ContractDriftError(f"{operation} HTTP status {status}")
 
 
 @dataclass(frozen=True)
@@ -110,9 +134,9 @@ class CordysCRMAdapter:
             if cid in seen:
                 raise ContractDriftError(f"duplicate customer id {cid!r}")
             seen.add(cid)
-            name = row.get("name")
-            if name is not None and not isinstance(name, str):
-                raise ContractDriftError(f"list row {idx} name must be string or null")
+            name = _normalize_optional_name(
+                row.get("name"), f"list row {idx} name must be string or null"
+            )
             items.append(CustomerSummary(id=cid, name=name))
         current = payload.get("current")
         page_size = payload.get("pageSize")
@@ -131,9 +155,7 @@ class CordysCRMAdapter:
         cid = payload.get("id")
         if not isinstance(cid, str) or not cid.strip():
             raise ContractDriftError("detail response requires non-empty string id (required by schema)")
-        name = payload.get("name")
-        if name is not None and not isinstance(name, str):
-            raise ContractDriftError("detail name must be string or null")
+        name = _normalize_optional_name(payload.get("name"), "detail name must be string or null")
         return CustomerDetail(id=cid.strip(), name=name)
 
     def list_customers(self, current: int = 1, page_size: int = 20,
@@ -142,10 +164,16 @@ class CordysCRMAdapter:
         resp: Response = self.transport.request(
             req["method"], req["path"], json_body=req["json"],
             headers={name: "<not-provided>" for name in req["header_names"]})
-        if resp.status != 200:
-            raise ContractDriftError(f"CRM list HTTP status {resp.status}")
+        _raise_for_http_status(resp.status, "CRM list")
+        if is_readonly_transport(self.transport) and isinstance(resp.body, dict) and "_fixture_marker" in resp.body:
+            raise ContractDriftError("readonly transport refuses synthetic-marked payload")
         # The transport decides the source: a marker in a response body proves nothing.
-        source = SOURCE_OFFLINE_TRANSPORT if is_offline_transport(self.transport) else SOURCE_UNVERIFIED
+        if is_offline_transport(self.transport):
+            source = SOURCE_OFFLINE_TRANSPORT
+        elif is_readonly_transport(self.transport):
+            source = SOURCE_READONLY_TRANSPORT
+        else:
+            source = SOURCE_UNVERIFIED
         return replace(self.normalize_list_response(resp.body), source=source)
 
     def list_all_customers(self, page_size: int = 20, keyword: str | None = None,
