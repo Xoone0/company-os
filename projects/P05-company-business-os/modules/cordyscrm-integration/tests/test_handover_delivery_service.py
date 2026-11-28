@@ -221,6 +221,7 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
         for patch in (
             {"delivery_stage": "in_construction"},
             {"acceptance_ref": None},
+            {"created_on": "2026-10-26", "accepted_on": "2026-10-25"},
             {"maintenance_start_on": "2026-11-01", "maintenance_end_on": "2027-10-31"},
             {"maintenance_start_on": "2026-10-26", "maintenance_end_on": "2026-10-20"},
         ):
@@ -231,6 +232,11 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
                 ledger = DeliveryLedger.build([h], [d], known_customer_ids={"CRM-FAKE-01"}, as_of=self.as_of)
                 report = build_maintenance_report(one_page, closed_ticket, cw, self.as_of, delivery_ledger=ledger)
                 self.assertEqual(report.rows[0]["priority"], "待人工核实")
+                if patch.get("created_on") == "2026-10-26":
+                    ctx = ledger.customer_contexts["CRM-FAKE-01"]
+                    self.assertEqual(ctx.window_status, "UNVERIFIED")
+                    self.assertTrue(any("验收日期早于立项日期" in i for i in ctx.review_issues))
+                    self.assertIn("验收日期早于立项日期", report.rows[0]["review_needed"])
 
     def test_06_crm_detail_enrichment_in_maintenance_service(self):
         routes = {

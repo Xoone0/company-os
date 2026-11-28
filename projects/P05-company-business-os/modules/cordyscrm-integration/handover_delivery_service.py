@@ -586,6 +586,34 @@ def parse_delivery_record(
     )
 
 
+def _validate_delivery_accepted_on(
+    delivery: DeliveryRecord,
+    *,
+    created_d: date | None,
+    as_of: date,
+    normalize_iso_timestamps: bool,
+    timestamp_tz: tzinfo | None,
+) -> list[str]:
+    """Validate delivery.accepted_on consistently across formal maintenance and shadow audit."""
+    if delivery.accepted_on is None:
+        return []
+    errors: list[str] = []
+    acc_date = parse_controlled_date(
+        delivery.accepted_on,
+        normalize_iso_timestamps=normalize_iso_timestamps,
+        timestamp_tz=timestamp_tz,
+    )
+    if acc_date is None or acc_date > as_of:
+        errors.append(f"项目 {delivery.project_id} 验收日期无效或晚于基准日")
+    elif created_d is not None and acc_date < created_d:
+        errors.append(f"项目 {delivery.project_id} 验收日期早于立项日期")
+    if delivery.delivery_stage != "accepted":
+        errors.append(
+            f"项目 {delivery.project_id} 处于未验收阶段 {delivery.delivery_stage!r}，但已填写验收日期 {delivery.accepted_on!r}"
+        )
+    return errors
+
+
 def _evaluate_customer_context(
     cid: str,
     c_handovers: Sequence[HandoverRecord],
@@ -670,15 +698,25 @@ def _evaluate_customer_context(
         if d.acceptance_ref is None:
             issues.append(f"项目 {d.project_id} 已标验收但缺失验收单编号，待人工核实")
             continue
-        if d.accepted_on is not None:
-            acc_date = parse_controlled_date(
-                d.accepted_on,
+        created_d = (
+            parse_controlled_date(
+                d.created_on,
                 normalize_iso_timestamps=normalize_iso_timestamps,
                 timestamp_tz=timestamp_tz,
             )
-            if acc_date is None or acc_date > as_of:
-                issues.append(f"项目 {d.project_id} 验收日期无效或晚于基准日")
-                continue
+            if d.created_on is not None
+            else None
+        )
+        acc_errors = _validate_delivery_accepted_on(
+            d,
+            created_d=created_d,
+            as_of=as_of,
+            normalize_iso_timestamps=normalize_iso_timestamps,
+            timestamp_tz=timestamp_tz,
+        )
+        if acc_errors:
+            issues.extend(acc_errors)
+            continue
 
         start_d = parse_controlled_date(
             d.maintenance_start_on,
@@ -804,20 +842,15 @@ def run_shadow_compliance_audit(ledger: DeliveryLedger, *, as_of: date) -> Shado
             if created_d is None or created_d > as_of:
                 strict_violations.append(f"项目 {pid} 立项日期无效或晚于基准日")
 
-        if delivery.accepted_on is not None:
-            acc_date = parse_controlled_date(
-                delivery.accepted_on,
+        strict_violations.extend(
+            _validate_delivery_accepted_on(
+                delivery,
+                created_d=created_d,
+                as_of=as_of,
                 normalize_iso_timestamps=ledger.normalize_iso_timestamps,
                 timestamp_tz=ledger.timestamp_tz,
             )
-            if acc_date is None or acc_date > as_of:
-                strict_violations.append(f"项目 {pid} 验收日期无效或晚于基准日")
-            elif created_d is not None and acc_date < created_d:
-                strict_violations.append(f"项目 {pid} 验收日期早于立项日期")
-            if delivery.delivery_stage != "accepted":
-                strict_violations.append(
-                    f"项目 {pid} 处于未验收阶段 {delivery.delivery_stage!r}，但已填写验收日期 {delivery.accepted_on!r}"
-                )
+        )
 
         if delivery.delivery_stage not in CANONICAL_DELIVERY_STAGES:
             strict_violations.append(f"项目 {pid} 交付阶段 {delivery.delivery_stage!r} 未知")
