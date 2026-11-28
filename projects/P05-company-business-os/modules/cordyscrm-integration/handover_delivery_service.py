@@ -282,17 +282,22 @@ class DeliveryLedger:
                     f"delivery {d.project_id!r} crm_customer_id {d.crm_customer_id!r} conflicts with "
                     f"handover {d.handover_id!r} customer {linked_handover.crm_customer_id!r}"
                 )
-            if (
-                linked_handover is not None
-                and linked_handover.legacy_grandfathered
-                and created_d is not None
-                and legacy_cutover_date is not None
-                and created_d > legacy_cutover_date
-            ):
-                raise DeliveryContractError(
-                    f"delivery {d.project_id!r} created_on {created_d.isoformat()} is after "
-                    f"legacy_cutover_date {legacy_cutover_date.isoformat()} and cannot reuse legacy handover"
-                )
+            if linked_handover is not None and linked_handover.legacy_grandfathered:
+                if legacy_cutover_date is None:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} referencing legacy handover {linked_handover.handover_id!r} "
+                        f"requires explicit legacy_cutover_date"
+                    )
+                if created_d is None:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} referencing legacy handover {linked_handover.handover_id!r} "
+                        f"requires valid created_on date"
+                    )
+                if created_d > legacy_cutover_date:
+                    raise DeliveryContractError(
+                        f"delivery {d.project_id!r} created_on {created_d.isoformat()} is after "
+                        f"legacy_cutover_date {legacy_cutover_date.isoformat()} and cannot reuse legacy handover"
+                    )
             for c_tid in d.construction_ticket_refs:
                 if c_tid in construction_owners and construction_owners[c_tid] != d.crm_customer_id:
                     raise DeliveryContractError(
@@ -789,6 +794,7 @@ def run_shadow_compliance_audit(ledger: DeliveryLedger, *, as_of: date) -> Shado
                     f"项目 {pid} 关联交接单 {linked.handover_id} 合同状态为 {linked.contract_status!r}（非 signed）"
                 )
 
+        created_d: date | None = None
         if delivery.created_on is not None:
             created_d = parse_controlled_date(
                 delivery.created_on,
@@ -798,19 +804,39 @@ def run_shadow_compliance_audit(ledger: DeliveryLedger, *, as_of: date) -> Shado
             if created_d is None or created_d > as_of:
                 strict_violations.append(f"项目 {pid} 立项日期无效或晚于基准日")
 
+        if delivery.accepted_on is not None:
+            acc_date = parse_controlled_date(
+                delivery.accepted_on,
+                normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+                timestamp_tz=ledger.timestamp_tz,
+            )
+            if acc_date is None or acc_date > as_of:
+                strict_violations.append(f"项目 {pid} 验收日期无效或晚于基准日")
+            elif created_d is not None and acc_date < created_d:
+                strict_violations.append(f"项目 {pid} 验收日期早于立项日期")
+            if delivery.delivery_stage != "accepted":
+                strict_violations.append(
+                    f"项目 {pid} 处于未验收阶段 {delivery.delivery_stage!r}，但已填写验收日期 {delivery.accepted_on!r}"
+                )
+
         if delivery.delivery_stage not in CANONICAL_DELIVERY_STAGES:
             strict_violations.append(f"项目 {pid} 交付阶段 {delivery.delivery_stage!r} 未知")
         elif delivery.delivery_stage == "accepted":
             if delivery.acceptance_ref is None:
                 strict_violations.append(f"项目 {pid} 已标验收但缺失验收单编号")
-            if delivery.accepted_on is not None:
-                acc_date = parse_controlled_date(
-                    delivery.accepted_on,
-                    normalize_iso_timestamps=ledger.normalize_iso_timestamps,
-                    timestamp_tz=ledger.timestamp_tz,
-                )
-                if acc_date is None or acc_date > as_of:
-                    strict_violations.append(f"项目 {pid} 验收日期无效或晚于基准日")
+            start_d = parse_controlled_date(
+                delivery.maintenance_start_on,
+                normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+                timestamp_tz=ledger.timestamp_tz,
+            )
+            end_d = parse_controlled_date(
+                delivery.maintenance_end_on,
+                normalize_iso_timestamps=ledger.normalize_iso_timestamps,
+                timestamp_tz=ledger.timestamp_tz,
+            )
+            if start_d is None or end_d is None or end_d < start_d:
+                strict_violations.append(f"项目 {pid} 维保有效期缺失或起止格式无效")
+        elif delivery.maintenance_start_on is not None or delivery.maintenance_end_on is not None:
             start_d = parse_controlled_date(
                 delivery.maintenance_start_on,
                 normalize_iso_timestamps=ledger.normalize_iso_timestamps,

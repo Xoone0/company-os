@@ -538,6 +538,7 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
                     "handover_id": "HO-LEGACY-UNSIGNED",
                     "crm_customer_id": "CRM-FAKE-01",
                     "delivery_stage": "accepted",
+                    "created_on": "2026-10-16",
                     "acceptance_ref": "ACC-LEGACY-01",
                     "accepted_on": "2026-10-25",
                     "maintenance_start_on": "2026-10-26",
@@ -590,6 +591,36 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
             ("missing_acceptance_ref", {"acceptance_ref": None}, "缺失验收单编号"),
             ("inverted_maintenance", {"maintenance_start_on": "2026-10-26", "maintenance_end_on": "2026-10-20"}, "维保有效期"),
             ("future_accepted_on", {"accepted_on": "2026-10-29"}, "验收日期"),
+            (
+                "unaccepted_with_past_accepted_on",
+                {"delivery_stage": "in_construction", "accepted_on": "2026-10-25"},
+                "未验收阶段",
+            ),
+            (
+                "unaccepted_with_invalid_accepted_on",
+                {"delivery_stage": "pending_acceptance", "accepted_on": "not-a-date"},
+                "验收日期无效或晚于基准日",
+            ),
+            (
+                "unaccepted_with_future_accepted_on",
+                {"delivery_stage": "planned", "accepted_on": "2026-10-29"},
+                "验收日期无效或晚于基准日",
+            ),
+            (
+                "unaccepted_with_inverted_maintenance",
+                {
+                    "delivery_stage": "in_construction",
+                    "accepted_on": None,
+                    "maintenance_start_on": "2026-10-26",
+                    "maintenance_end_on": "2026-10-20",
+                },
+                "维保有效期",
+            ),
+            (
+                "accepted_before_created_on",
+                {"created_on": "2026-10-26", "accepted_on": "2026-10-25"},
+                "验收日期早于立项日期",
+            ),
         ):
             with self.subTest(case=label):
                 bad_d_raw = copy.deepcopy(self.delivery_doc["records"][0])
@@ -632,7 +663,7 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
         self.assertFalse(standalone_audit.ready_for_strict_enforcement)
         self.assertTrue(any("非 signed" in v for v in standalone_audit.strict_violations))
 
-        # Post-cutover delivery cannot reuse a pre-cutover legacy handover
+        # Delivery reusing a pre-cutover legacy handover MUST provide valid created_on <= legacy_cutover_date
         legacy_h = parse_handover_record(
             {
                 "_fixture_marker": SYNTHETIC_MARKER,
@@ -648,6 +679,43 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
             },
             allow_legacy_missing_contract=True,
         )
+        missing_date_reuse_d = parse_delivery_record(
+            {
+                "_fixture_marker": SYNTHETIC_MARKER,
+                "project_id": "PRJ-REUSE-NO-DATE",
+                "handover_id": "HO-LEG-REUSE",
+                "crm_customer_id": "CRM-FAKE-01",
+                "delivery_stage": "in_construction",
+            }
+        )
+        with self.assertRaisesRegex(DeliveryContractError, "requires valid created_on date"):
+            DeliveryLedger.build(
+                [legacy_h],
+                [missing_date_reuse_d],
+                known_customer_ids=known_ids,
+                as_of=self.as_of,
+                legacy_cutover_date=date(2026, 10, 20),
+            )
+
+        pre_cutover_reuse_d = parse_delivery_record(
+            {
+                "_fixture_marker": SYNTHETIC_MARKER,
+                "project_id": "PRJ-REUSE-NO-CUTOVER",
+                "handover_id": "HO-LEG-REUSE",
+                "crm_customer_id": "CRM-FAKE-01",
+                "delivery_stage": "in_construction",
+                "created_on": "2026-10-16",
+            }
+        )
+        with self.assertRaisesRegex(DeliveryContractError, "requires explicit legacy_cutover_date"):
+            DeliveryLedger.build(
+                [legacy_h],
+                [pre_cutover_reuse_d],
+                known_customer_ids=known_ids,
+                as_of=self.as_of,
+                legacy_cutover_date=None,
+            )
+
         post_cutover_d = parse_delivery_record(
             {
                 "_fixture_marker": SYNTHETIC_MARKER,
