@@ -91,15 +91,20 @@ class ReadonlyTransport:
         else:
             raise TypeError("ReadonlyTransport requires a Transport or callable sender")
         post_paths = tuple(allowed_post_paths)
-        if not all(isinstance(p, str) and p.startswith("/") for p in post_paths):
-            raise ValueError("allowed_post_paths must contain leading-'/' path strings")
+        if not all(isinstance(p, str) and p.startswith("/") and not p.startswith("//") for p in post_paths):
+            raise ValueError("allowed_post_paths must contain single-leading-'/' path strings")
         self.allowed_post_paths = frozenset(post_paths)
         self.calls: list[dict[str, Any]] = []
 
     def request(self, method: str, path: str, *, json_body: Any = None,
                 headers: dict[str, str] | None = None) -> Response:
-        if not isinstance(method, str) or not isinstance(path, str) or not path.startswith("/"):
-            raise ReadonlyViolationError("read-only transport requires valid method and leading-'/' path")
+        if (
+            not isinstance(method, str)
+            or not isinstance(path, str)
+            or not path.startswith("/")
+            or path.startswith("//")
+        ):
+            raise ReadonlyViolationError("read-only transport requires valid method and single-leading-'/' path")
         upper = method.upper()
         is_allowed_get = upper == "GET" and json_body is None
         is_allowed_query_post = upper == "POST" and path in self.allowed_post_paths

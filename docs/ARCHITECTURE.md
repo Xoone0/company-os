@@ -3,7 +3,7 @@
 - 适用范围：全仓顶层架构（协同 `P05 Company Business OS`、`P07 公司售后服务系统`、`P08 公司内容运营`）
 - 域边界：**严格保持仅 `COMPANY` 公司业务单线**；不含任何非公司业务线路内容，不记录任何自然人姓名、亲属关系、私人社交账号或生产秘密
 - 基线输入：`Xoone0/company-os` `149ab84`
-- 性质：顶层架构与代码边界规范。其中离线领域编排、适配器护栏与双轨安全门禁已由本地 `153` 项合成测试验证；**不代表 NAS 容器、`Company Hermes` 自动编排、`CordysCRM`/`OTOBO` 生产接口或正式 SLA 已在生产环境上线**
+- 性质：顶层架构与代码边界规范。其中离线领域编排、D2/D3 契约校验、P08 资产门禁、适配器护栏与双轨安全门禁已由本地六组共 `172` 项测试验证，并通过独立复核（见 [INDEPENDENT_REVIEW_LOG.md](INDEPENDENT_REVIEW_LOG.md)）；**不代表 NAS 容器、`Company Hermes` 自动编排、`CordysCRM`/`OTOBO` 生产接口或正式 SLA 已在生产环境上线**
 
 ---
 
@@ -52,11 +52,11 @@
 
 | 业务域 | 底层系统 | 仓内归属项目与模块 | 关联顶层契约 | 当前就绪状态 |
 |---|---|---|---|---|
-| **D1 客户经营域** | CordysCRM | **P05** [`crm_adapter.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/adapters/crm_adapter.py)、[`maintenance_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/maintenance_service.py) | `C-HANDOVER-001`、`C-TICKET-001` | 离线客户全量分页、详情描述、暂态错误分流与维保编排 `PASS`；真实 CRM 分页上限待核验（`OPEN`） |
-| **D2 商务签约域** | CordysCRM / 合同档案 | **P05** | [`C-HANDOVER-001`](../contracts/C-HANDOVER-001.md) | 顶层候选契约已收拢（`v0.1-candidate`），真实合同系统字段 `UNKNOWN`（`OPEN`） |
-| **D3 项目交付域** | 项目档案 / OTOBO / Wiki.js | **P05** | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | 顶层候选契约已收拢（`v0.1-candidate`），真实交付承载系统 `UNKNOWN`（`OPEN`） |
-| **D4 技术服务域** | OTOBO | **P07** [`otobo_adapter.py`](../projects/P07-after-sales-otobo/modules/otobo-adapter/otobo_adapter.py)；**P05** `maintenance_service.py` | [`C-TICKET-001`](../contracts/C-TICKET-001.md) | P07 只读请求描述、URL 编码、受控时间戳归一化与 P05 领域直连编排 `PASS`；生产 `GenericInterface` 与正式 SLA `BLOCKED` |
-| **D5 知识运营域** | Wiki.js / 受控档案库 | **P08** [`CONTENT_ASSET_REGISTRY_TEMPLATE.md`](../projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md)；**P05** Wiki.js 扩展 | — | P08 五阶段内容资产登记模板已建立；存量内容许可与 Wiki.js 扩展来源 `BLOCKED` |
+| **D1 客户经营域** | CordysCRM | **P05** [`crm_adapter.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/adapters/crm_adapter.py)（含 `list_all_customers` 与 `get_customer` 闭环）、[`maintenance_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/maintenance_service.py) | `C-HANDOVER-001`、`C-TICKET-001` | 客户列表/详情闭环、暂态错误分流与维保编排 `PASS`；真实 CRM 分页上限待核验（`OPEN`） |
+| **D2 商务签约域** | CordysCRM / 合同档案 | **P05** [`handover_delivery_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/handover_delivery_service.py) | [`C-HANDOVER-001`](../contracts/C-HANDOVER-001.md) | 离线签约交接校验与立项门禁 `PASS`；真实合同系统字段 `UNKNOWN`（`OPEN`） |
+| **D3 项目交付域** | 项目档案 / OTOBO / Wiki.js | **P05** [`handover_delivery_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/handover_delivery_service.py) | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | 离线交付台账、施工工单隔离与维保有效期准入 `PASS`；真实交付系统 `UNKNOWN`（`OPEN`） |
+| **D4 技术服务域** | OTOBO | **P07** [`otobo_adapter.py`](../projects/P07-after-sales-otobo/modules/otobo-adapter/otobo_adapter.py)；**P05** `maintenance_service.py` | [`C-TICKET-001`](../contracts/C-TICKET-001.md) | P07 搜索/详情请求与响应规范化、URL 编码、错误信封拦截与 P05 领域直连编排 `PASS`；生产 `GenericInterface` 与正式 SLA `BLOCKED` |
+| **D5 知识运营域** | Wiki.js / 受控档案库 | **P08** [`registry_validator.py`](../projects/P08-company-content-operations/modules/content-registry/registry_validator.py)、[`CONTENT_ASSET_REGISTRY_TEMPLATE.md`](../projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md)；**P05** Wiki.js 扩展 | — | P08 五阶段登记门禁模块与合成校验 `PASS`；存量内容许可与 Wiki.js 扩展来源 `BLOCKED` |
 
 ---
 
@@ -72,13 +72,13 @@
 
 | 闭环步骤 | 主责角色 | 涉及业务域与底层系统 | 顶层契约 / 模板 | 仓内代码与文档状态 | 生产核验状态 |
 |---|---|---|---|---|---|
-| **1. 商机跟进** | `Sales Agent` | `D1`（CordysCRM） | — | `CordysCRMAdapter` 已覆盖客户列表/详情只读适配；商机专用字段未入仓 | `OPEN`（商机 schema `UNKNOWN`） |
-| **2. 签约交接** | `Sales Agent` → `Project Agent` | `D1`、`D2` → `D3` | [`C-HANDOVER-001`](../contracts/C-HANDOVER-001.md) | 顶层离线候选契约已建立（禁止无签署状态自动立项、禁止按名称猜客户） | `OPEN`（生产合同字段 `UNKNOWN`） |
-| **3. 项目运营** | `Project Agent` | `D3`（项目资料 / 工单） | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | 顶层离线候选契约已定义交付阶段枚举与计划关联边界 | `OPEN`（真实承载系统 `UNKNOWN`） |
-| **4. 施工执行** | `Technical Agent` | `D4`（OTOBO / 施工记录） | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | 已明确施工工单须与售后维保工单按队列/类型隔离的护栏 | `BLOCKED`（OTOBO 队列规则待管理员确认） |
-| **5. 验收交付** | `Project Agent` 协同 `Technical Agent` | `D3`、`D4` → `D1` | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | 已定义验收单与维保有效期准入规则；未提供时保持“维保合同有效性未提供”人工核实 | `OPEN`（生产验收单字段 `UNKNOWN`） |
-| **6. 售后维护** | `Technical Agent` 协同 `Project Agent` | `D1` + `D4`（CordysCRM + OTOBO） | [`C-TICKET-001`](../contracts/C-TICKET-001.md) | **核心已实现闭环**：`CordysCRMAdapter` + `OTOBOAdapter` + `Crosswalk` 直连 P05 `maintenance_service.py` 输出优先级清单与审计证据（并与 `compatibility/` 黄金基准一致） | `BLOCKED`（生产 `GenericInterface` 与正式 SLA 待核验） |
-| **7. 归档总结** | 全员 | `D5`（Wiki.js + 受控档案库） | [P08 登记模板](../projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md) | P08 五阶段讲座/直播内容登记模板已就位；未明许可强制锁定 `HOLD_FOR_REVIEW` | `BLOCKED`（Wiki.js 路径与存量权利待核验） |
+| **1. 商机跟进** | `Sales Agent` | `D1`（CordysCRM） | — | `CordysCRMAdapter` 已覆盖客户列表与详情读取闭环；商机专用字段未入仓 | `OPEN`（商机 schema `UNKNOWN`） |
+| **2. 签约交接** | `Sales Agent` → `Project Agent` | `D1`、`D2` → `D3` | [`C-HANDOVER-001`](../contracts/C-HANDOVER-001.md) | `handover_delivery_service.py` 已实现离线校验与立项准入（拦截未签署、未来日期与非标准角色） | `OPEN`（生产合同字段 `UNKNOWN`） |
+| **3. 项目运营** | `Project Agent` | `D3`（项目资料 / 工单） | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | `DeliveryLedger` 已实现跨契约客户一致性检查与交付阶段状态追踪 | `OPEN`（真实承载系统 `UNKNOWN`） |
+| **4. 施工执行** | `Technical Agent` | `D4`（OTOBO / 施工记录） | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | `maintenance_service.py` 已实现 `construction_ticket_refs` 施工工单自动隔离（不误判售后逾期） | `BLOCKED`（OTOBO 队列规则待管理员确认） |
+| **5. 验收交付** | `Project Agent` 协同 `Technical Agent` | `D3`、`D4` → `D1` | [`C-DELIVERY-001`](../contracts/C-DELIVERY-001.md) | `DeliveryLedger` 已实现验收单与维保有效期（`ACTIVE`/`EXPIRED`/`NOT_STARTED`/`UNVERIFIED`）转维保衔接 | `OPEN`（生产验收单字段 `UNKNOWN`） |
+| **6. 售后维护** | `Technical Agent` 协同 `Project Agent` | `D1` + `D4`（CordysCRM + OTOBO） | [`C-TICKET-001`](../contracts/C-TICKET-001.md) | **核心闭环**：`CordysCRMAdapter` + `OTOBOAdapter` + `Crosswalk` (+ 可选 `DeliveryLedger` / `CustomerDetail`) 直连 `maintenance_service.py` 输出优先级清单 | `BLOCKED`（生产 `GenericInterface` 与正式 SLA 待核验） |
+| **7. 归档总结** | 全员 | `D5`（Wiki.js + 受控档案库） | [P08 登记模板](../projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md) | P08 `registry_validator.py` 已实现五阶段校验；未清权时强制 `review_decision=HOLD_FOR_REVIEW` 且 `external_publish_state=BLOCKED_PENDING_RIGHTS_REVIEW` | `BLOCKED`（Wiki.js 路径与存量权利待核验） |
 
 ---
 

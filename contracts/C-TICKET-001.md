@@ -27,24 +27,24 @@
 ## 2. 提供方接口与拒绝条件（`P07 OTOBOAdapter`）
 
 ### 2.1 搜索请求描述：`search_request(contract, params=None)`
-- **准入要求**：`contract` 必须为 `dict`，`status` 属于 `("PARTIAL", "VERIFIED")`，`search_path` 必须是以 `"/"` 开头的字符串（无默认猜测路径）。
+- **准入要求**：`contract` 必须为 `dict`，`status` 属于 `("PARTIAL", "VERIFIED")`，`search_path` 必须是以单斜杠 `"/"` 开头（且非协议相对路径 `"//"`）的字符串。
 - **输出**：`{"method": "GET", "path": <search_path>, "params": dict(params or {})}`。
-- **验证测试**：`OTOBO#14`、`OTOBO#15`、`OTOBO#22`。
+- **验证测试**：`OTOBO#14`、`OTOBO#15`、`OTOBO#22`、`OTOBO#34`。
 
 ### 2.2 详情请求描述：`get_request(contract, ticket_id)`
 - **准入要求**：
   1. `contract` 必须为 `dict`，`status` 属于 `("PARTIAL", "VERIFIED")`。
-  2. `get_path` 必须是以 `"/"` 开头且包含 `"{ticket_id}"` 占位符的字符串（拒绝相对路径与无占位符路径）。
-  3. `ticket_id` 必须为非空白字符串，替换前执行 `.strip()` 与 `urllib.parse.quote(..., safe="")` URL 百分号编码（阻断 `/`、`?`、`#`、`..` 路径注入）。
+  2. `get_path` 必须是以单斜杠 `"/"` 开头（非 `"//"`）且包含 `"{ticket_id}"` 占位符的字符串。
+  3. `ticket_id` 必须为非空白且非点段（`"."` / `".."`）的字符串，替换前执行 `.strip()` 与 `urllib.parse.quote(..., safe="")` URL 百分号编码。
 - **输出**：`{"method": "GET", "path": <编码替换后的路径>, "params": {}}`。
-- **验证测试**：`OTOBO#16`、`OTOBO#17`、`OTOBO#23`、`OTOBO#24`、`OTOBO#31`。
+- **验证测试**：`OTOBO#16`、`OTOBO#17`、`OTOBO#23`、`OTOBO#24`、`OTOBO#31`、`OTOBO#34`。
 
-### 2.3 搜索响应规范化：`normalize_search_response(payload, *, normalize_iso_timestamps=False, timestamp_tz=None)`
-- **离线标记门禁**：仅接受携带 `"_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0"` 与 `"demo_ticket_records"` 列表的合成载荷；未标记载荷一律抛 `ContractUnavailableError`（`OTOBO#18`、`OTOBO#19`、`OTOBO#25`–`OTOBO#28`）。
-- **受控时间戳开关**：默认 `normalize_iso_timestamps=False` 原样保留字符串；显式开启为 `True` 时将合法 ISO-8601 时间戳归一为 `YYYY-MM-DD`（当指定 `timestamp_tz` 时仅转换带偏移时间戳，无偏移时间戳与非法字符串原样保留交下游 Fail-Closed 处理，`OTOBO#32`）。
+### 2.3 搜索与详情响应规范化：`normalize_search_response` / `normalize_get_response`
+- **离线标记与错误信封门禁**：仅接受携带 `"_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0"` 且不含 `"error"` 或 `"status" in ("error", "ERROR", "failed")` 的合成载荷（搜索含 `"demo_ticket_records"` 列表，详情含 `"demo_ticket_record"` 对象）；未标记或错误信封一律抛 `ContractUnavailableError`（`OTOBO#18`、`OTOBO#19`、`OTOBO#25`–`OTOBO#28`、`OTOBO#33`）。
+- **受控时间戳开关**：默认 `normalize_iso_timestamps=False` 原样保留字符串；显式开启为 `True` 时将合法 ISO-8601 时间戳（支持 1–9 位小数秒）归一为 `YYYY-MM-DD`，指定 `timestamp_tz` 时仅转换带偏移时间戳（`OTOBO#32`、`OTOBO#33`）。
 
 ### 2.4 显式客户关联：`link_customer(ticket, crosswalk)`
-- 命中显式 `crosswalk` 返回 CRM 客户 ID，否则返回 `ManualReview`（`OTOBO#20`、`OTOBO#21`、`OTOBO#29`）。
+- 仅在 `ticket.customer_ref` 为非空字符串且显式命中非空白 `crosswalk` 目标值时返回 CRM 客户 ID，否则安全返回 `ManualReview`（`OTOBO#20`、`OTOBO#21`、`OTOBO#29`、`OTOBO#34`）。
 
 ---
 

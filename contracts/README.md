@@ -7,8 +7,8 @@
 | 契约编号 | 名称与闭环节点 | 提供方 → 消费方 | 当前版本与证据状态 | 代码消费落点 | 契约文档 |
 |---|---|---|---|---|---|
 | `C-TICKET-001` | 售后工单只读契约（第 6 步：售后维护，`D4` → `D1`） | `P07` (`OTOBOAdapter`) → `P05` (`maintenance_service.py` / `compat_bridge.py`) | `v0.1-candidate`（离线语义 `PASS`，生产字段 `UNVERIFIED`） | [`otobo_adapter.py`](../projects/P07-after-sales-otobo/modules/otobo-adapter/otobo_adapter.py) · [`maintenance_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/maintenance_service.py) | [C-TICKET-001.md](C-TICKET-001.md) |
-| `C-HANDOVER-001` | 签约交接契约（第 2 步：签约交接，`D1/D2` → `D3`） | `Sales Agent` → `Project Agent`（`P05`） | `v0.1-candidate`（纯离线候选草案，生产 schema `UNKNOWN`） | 规划态（准入见 [PRODUCTION_READINESS.md](../docs/PRODUCTION_READINESS.md)） | [C-HANDOVER-001.md](C-HANDOVER-001.md) |
-| `C-DELIVERY-001` | 项目交付与验收转维保契约（第 3–5 步，`D3/D4` → `D1`） | `Project Agent` ↔ `Technical Agent`（`P05` / `P07`） | `v0.1-candidate`（纯离线候选草案，生产 schema `UNKNOWN`） | 规划态（准入见 [PRODUCTION_READINESS.md](../docs/PRODUCTION_READINESS.md)） | [C-DELIVERY-001.md](C-DELIVERY-001.md) |
+| `C-HANDOVER-001` | 签约交接契约（第 2 步：签约交接，`D1/D2` → `D3`） | `Sales Agent` → `Project Agent`（`P05`） | `v0.1-candidate`（离线校验 `PASS`，生产 schema `UNKNOWN`） | [`handover_delivery_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/handover_delivery_service.py) | [C-HANDOVER-001.md](C-HANDOVER-001.md) |
+| `C-DELIVERY-001` | 项目交付与验收转维保契约（第 3–5 步，`D3/D4` → `D1`） | `Project Agent` ↔ `Technical Agent`（`P05` / `P07`） | `v0.1-candidate`（离线校验与转维保衔接 `PASS`，生产 schema `UNKNOWN`） | [`handover_delivery_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/handover_delivery_service.py) · [`maintenance_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/maintenance_service.py) | [C-DELIVERY-001.md](C-DELIVERY-001.md) |
 
 ## 版本演进与准入原则
 

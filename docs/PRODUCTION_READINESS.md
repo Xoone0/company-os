@@ -20,15 +20,15 @@
 
 ## 1. 代码侧架构就绪度摘要（已完成离线落地）
 
-以下代码护栏已在仓内落地并通过 `python -B tools/check_offline.py`（全仓四组共 `153` 项测试 + `31/31` 处破坏性变异核对）：
+以下代码护栏已在仓内落地并通过 `python -B tools/check_offline.py`（全仓六组共 `172` 项测试 + GitHub Actions 双版本矩阵 + 累计 `55/55` 处破坏性变异核对）：
 
 | 就绪项 | 代码落点 | 当前状态 |
 |---|---|---|
-| 无 `demo_*` 绕路的干净领域编排层 | [`maintenance_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/maintenance_service.py)（直连 `CustomerPage` + `list[Ticket]` + `Crosswalk`，输出与 `compatibility/` 黄金基准一致） | `PASS`（离线已验证） |
+| 无 `demo_*` 绕路的干净领域编排层与 CRM 详情闭环 | [`maintenance_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/maintenance_service.py)、`CordysCRMAdapter.get_customer`（直连标准对象并支持详情名称补全与冲突拦截） | `PASS`（离线已验证） |
+| `D2/D3` 签约交接与项目交付转维保校验层 | [`handover_delivery_service.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/handover_delivery_service.py)（校验 `C-HANDOVER-001` / `C-DELIVERY-001`，隔离施工工单并核验维保有效期） | `PASS`（离线已验证） |
 | 双轨执行模式与断网安全锁 | `ExecutionMode.SYNTHETIC_OFFLINE`（默认 `OfflineTransport`）与 `ExecutionMode.READONLY_VERIFIED`（要求 `require_verified_for_readonly` + `ReadonlyTransport` + 脱敏 `readonly_verified:...` 溯源） | `PASS`（门禁已就绪，默认锁定离线） |
-| HTTP 暂态上游错误拆分 | [`transport.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/adapters/transport.py) / [`crm_adapter.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/adapters/crm_adapter.py) 将 `429/502/503` 拆分为 `TransientUpstreamError`，区分于 `ContractDriftError` | `PASS`（离线已验证） |
-| 受控 ISO-8601 时间戳归一化开关 | `parse_controlled_date` 与 `OTOBOAdapter.normalize_search_response` 支持 `normalize_iso_timestamps` 与 `timestamp_tz` 受控转换（默认关闭保持保守判空） | `PASS`（离线已验证） |
-| 纯空白客户名判空、`ticket_id` 命名与路径编码统一 | 空白客户名统一归一为 `None` → `[未提供名称]`；`mapping.py` 统一使用 `ticket_id`；`OTOBOAdapter.get_request` 补齐前导 `"/"` 校验与 `quote(..., safe="")` | `PASS`（离线已验证） |
+| 统一适配器安全边界（暂态错误、时间戳、路径与信封） | HTTP `429/502/503` → `TransientUpstreamError`；受控 ISO-8601 时间戳开关（支持至纳秒精度）；空白客户名判空；`ticket_id` 统一；单斜杠前导 `/`、点段 `"."`/`".."` 拦截、URL 编码与 OTOBO 错误信封拒收 | `PASS`（离线已验证） |
+| P08 `D5` 内容资产门禁与全仓离线 CI 守卫 | [`registry_validator.py`](../projects/P08-company-content-operations/modules/content-registry/registry_validator.py)、[`test_repo_guardrails.py`](../tests/test_repo_guardrails.py)、[`.github/workflows/offline-ci.yml`](../.github/workflows/offline-ci.yml) | `PASS`（离线 + CI 守卫） |
 
 ---
 
@@ -41,7 +41,7 @@
 | **A1** | CordysCRM 真实分页行为与单页上限 | `list_all_customers` 默认单页 `20`、最大 `500` 页；翻页期间 `total` 变化或重复 ID 立即抛 `IncompleteCustomerListError` | 真实单页上限：`UNKNOWN`；翻页一致性策略：`UNKNOWN` |
 | **A2** | 生产日期/时间戳格式与业务时区 | 默认严格 `YYYY-MM-DD`；已预留 `normalize_iso_timestamps=True` 与 `timestamp_tz` 受控开关 | 生产真实时间格式与标准时区（如 `UTC+08:00`）：`UNKNOWN` |
 | **A3** | HTTP `429/502/503` 暂态错误重试策略 | 适配器已拆分为 `TransientUpstreamError` 并 Fail-Closed 中止；不内置隐式重试 | 调用编排层退避重试次数与告警策略：`UNKNOWN` |
-| **A4** | 客户详情接口（`GET /account/get/{id}`）扩展字段 | 维保优先级当前仅消费客户列表 `id`/`name` | 是否需从详情接口读取维保合同编号或负责人角色：`UNKNOWN` |
+| **A4** | 客户详情接口（`GET /account/get/{id}`）扩展字段 | `get_customer` 已闭环实现并支持可选 `include_customer_details=True` | 是否需从详情接口读取维保合同编号或负责人角色：`UNKNOWN` |
 | **A5** | 权威 `Crosswalk`（CRM↔OTOBO 客户映射）来源 | `Crosswalk` 仅接受显式映射，未命中一律转人工复核 | 权威维护系统、同步周期与冲突裁决角色：`UNKNOWN` |
 | **A6** | 14 天陈旧度阈值与 `P1/P2/P3` 业务口径 | 超过 `14` 天未更新转人工核实；高优或逾期未关闭工单标 `P1` | 是否确认为正式内部运营口径：`UNKNOWN` |
 | **A7** | `evidence/crm_openapi_20261028.json` 归档核对 | 源 OpenAPI 快照未入代码仓 | 受控档案库路径与 SHA-256 摘要：`UNKNOWN` |
@@ -98,7 +98,7 @@
 |---|---|---|
 | **B2-1** | 各优先级首次响应时限与解决时限 | `UNKNOWN` |
 | **B2-2** | SLA 暂停计时条件（如等待客户确认、节假日日历）与超时升级角色 | `UNKNOWN` |
-| **B2-3** | 单工单详情规范化（`normalize_get_response`）所需字段边界 | `UNKNOWN` |
+| **B2-3** | 生产单工单详情响应顶层键名（对应离线合成 `normalize_get_response` 的真实映射） | `UNKNOWN` |
 
 ---
 
@@ -140,7 +140,7 @@
 
 在以下 5 项门禁全部达成 `PASS` 前，仓库保持 `ExecutionMode.SYNTHETIC_OFFLINE` 与 `OfflineTransport` 默认断网锁，**禁止将 `OTOBO_FIELD_STATUS` 或 `CROSS_SYSTEM_MAPPING_STATUS` 静态改写为 `VERIFIED_SCHEMA`**：
 
-1. [ ] **独立契约与代码复核完成**：另一 Agent 独立复核顶层 `docs/`、`contracts/`、`maintenance_service.py`、双轨门禁及新增测试。
+1. [x] **基线独立契约与代码复核完成**：独立只读 Subagent 已完成对 `6a131a9` 顶层 `docs/`、`contracts/`、`maintenance_service.py`、P07 适配器与 P08 模板的逐行复核并归档于 [INDEPENDENT_REVIEW_LOG.md](INDEPENDENT_REVIEW_LOG.md)（后续新增模块按同等标准持续复核）。
 2. [ ] **CordysCRM 与维保规则签字确认**：清单 A（`A1–A8`）由业务 Owner 回填脱敏决定，并在受控只读沙箱验证分页与时区配置。
 3. [ ] **OTOBO 脱敏契约与 SLA 核验完成**：清单 B（`B1`、`B2`）取证完成，[`C-TICKET-001`](../contracts/C-TICKET-001.md) 从 `v0.1-candidate` 升级为已核验只读契约并锁定 `CONTRACT_REFERENCES.yaml` 校验和。
 4. [ ] **显式 `Crosswalk` 治理落地**：权威客户映射源、变更审计与 `ManualReview` 人工兜底流程明确到岗。
