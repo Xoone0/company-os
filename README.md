@@ -4,6 +4,8 @@
 
 **顶层入口**：[系统架构与数据流](docs/ARCHITECTURE.md) · [生产就绪与解阻塞清单](docs/PRODUCTION_READINESS.md) · [独立复核记录](docs/INDEPENDENT_REVIEW_LOG.md) · [顶层契约目录](contracts/README.md)（[C-TICKET-001](contracts/C-TICKET-001.md) · [C-HANDOVER-001](contracts/C-HANDOVER-001.md) · [C-DELIVERY-001](contracts/C-DELIVERY-001.md)）
 
+**现场反馈与规划交接**：[FNOS 现场基线、使用反馈与 Antigravity 接棒](docs/FNOS_FIELD_FEEDBACK.md)。
+
 | 项目 | 当前可用资产 | 接棒入口 |
 |---|---|---|
 | P05 Company Business OS | CordysCRM 列表/详情闭环适配（`get_customer`）、无 `demo_*` 绕路的领域编排服务（`maintenance_service.py`）、`C-HANDOVER-001`/`C-DELIVERY-001` 离线校验与施工工单隔离/维保期衔接（`handover_delivery_service.py`）、双轨模式门禁与 `compatibility/` 黄金基准 | [项目档案](projects/P05-company-business-os/PROJECT.md) · [当前状态](projects/P05-company-business-os/CURRENT_STATE.md) · [字段责任表](projects/P05-company-business-os/docs/FIELD_RESPONSIBILITY.md) · [下一步](projects/P05-company-business-os/NEXT_ACTIONS.md) |
