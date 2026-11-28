@@ -65,6 +65,7 @@ OTOBO 事件桥将 33 条技术侧通知写入工作流待发队列。2026-11-28
 
 先读本页，再按以下入口规划。现有契约的候选状态和准入条件以仓库各自的证据为准。
 
+- [FNOS 现场整改与演进规划（Phase 0–3）](FNOS_REMEDIATION_PLAN.md)
 - [P05 当前状态](../projects/P05-company-business-os/CURRENT_STATE.md) · [P05 下一步](../projects/P05-company-business-os/NEXT_ACTIONS.md)
 - [P07 当前状态](../projects/P07-after-sales-otobo/CURRENT_STATE.md) · [售后工单契约](../contracts/C-TICKET-001.md)
 - [P08 当前状态](../projects/P08-company-content-operations/CURRENT_STATE.md) · [生产就绪清单](PRODUCTION_READINESS.md)

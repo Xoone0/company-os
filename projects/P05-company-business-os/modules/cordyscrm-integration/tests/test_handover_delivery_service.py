@@ -331,6 +331,108 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
         self.assertEqual(report.rows[0]["customer_name"], "只读详情客户")
         self.assertIn("readonly_verified:CRM/CRM-RO-1", report.rows[0]["provenance"])
 
+    def test_08_legacy_grandfathered_handover_and_cutover_date_guard(self):
+        legacy_raw = {
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "handover_id": "HO-LEGACY-01",
+            "crm_customer_id": "CRM-FAKE-01",
+            "contract_ref": "",
+            "contract_status": "unknown",
+            "created_on": "2026-10-15",
+            "from_role": "Sales Agent",
+            "to_role": "Project Agent",
+            "legacy_grandfathered": True,
+            "legacy_waiver_reason": "FNOS 2026-11-28 切分前已由商机桥立项的技术执行在途项目",
+        }
+        # Default strict parser rejects legacy_grandfathered records!
+        with self.assertRaisesRegex(HandoverContractError, "allow_legacy_missing_contract"):
+            parse_handover_record(legacy_raw)
+
+        # Missing waiver reason is rejected even when allow_legacy_missing_contract=True!
+        no_reason = copy.deepcopy(legacy_raw)
+        no_reason["legacy_waiver_reason"] = "   "
+        with self.assertRaisesRegex(HandoverContractError, "legacy_waiver_reason"):
+            parse_handover_record(no_reason, allow_legacy_missing_contract=True)
+
+        rec = parse_handover_record(legacy_raw, allow_legacy_missing_contract=True)
+        self.assertIsNone(rec.contract_ref)
+        self.assertTrue(rec.legacy_grandfathered)
+
+        # Pre-cutover legacy project is allowed under LEGACY_GRANDFATHERED with explicit audit warning
+        ok = assess_handover_for_delivery(
+            rec,
+            known_customer_ids={"CRM-FAKE-01"},
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 20),
+        )
+        self.assertTrue(ok.eligible_for_delivery)
+        self.assertEqual(ok.status, "LEGACY_GRANDFATHERED")
+        self.assertTrue(any("合同编号为空" in w for w in ok.warnings))
+
+        # Post-cutover project cannot abuse legacy_grandfathered!
+        post_cutover = assess_handover_for_delivery(
+            rec,
+            known_customer_ids={"CRM-FAKE-01"},
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 10),
+        )
+        self.assertFalse(post_cutover.eligible_for_delivery)
+        self.assertEqual(post_cutover.status, "MANUAL_REVIEW")
+        self.assertTrue(any("晚于历史豁免切分日" in r for r in post_cutover.reasons))
+
+        # Unknown CRM customer still blocked even under legacy_grandfathered!
+        unknown_cust = assess_handover_for_delivery(
+            rec,
+            known_customer_ids=set(),
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 20),
+        )
+        self.assertFalse(unknown_cust.eligible_for_delivery)
+
+    def test_09_legacy_in_flight_delivery_and_shadow_compliance_audit(self):
+        from handover_delivery_service import run_shadow_compliance_audit
+
+        legacy_delivery_raw = {
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "project_id": "PRJ-FNOS-INFLIGHT-01",
+            "handover_id": None,
+            "crm_customer_id": "CRM-FAKE-01",
+            "delivery_stage": "in_construction",
+            "construction_ticket_refs": ["OTO-BUILD-INFLIGHT-1"],
+            "legacy_grandfathered": True,
+            "legacy_waiver_reason": "FNOS 既有技术执行阶段在途项目（合同编号待补录）",
+        }
+        # Default strict parser rejects legacy in-flight delivery without handover_id
+        with self.assertRaisesRegex(DeliveryContractError, "allow_legacy_in_flight"):
+            parse_delivery_record(legacy_delivery_raw)
+
+        legacy_d = parse_delivery_record(legacy_delivery_raw, allow_legacy_in_flight=True)
+        ledger = DeliveryLedger.build(
+            [],
+            [legacy_d],
+            known_customer_ids={c.id for c in self.page.items},
+            as_of=self.as_of,
+        )
+        audit = run_shadow_compliance_audit(ledger, as_of=self.as_of)
+        self.assertEqual(audit.strict_violations, ())
+        self.assertEqual(audit.legacy_grandfathered_projects, ("PRJ-FNOS-INFLIGHT-01",))
+        self.assertEqual(audit.missing_contract_refs, ("PRJ-FNOS-INFLIGHT-01",))
+        self.assertEqual(audit.construction_tickets_quarantined, ("OTO-BUILD-INFLIGHT-1",))
+        self.assertFalse(audit.ready_for_strict_enforcement)
+
+        # Still quarantines construction tickets and keeps maintenance window fail-closed (待人工核实)!
+        tickets = [
+            self.Ticket("OTO-BUILD-INFLIGHT-1", "OBO-FAKE-A", "open", "high", "2026-10-20", "2026-10-26"),
+            self.Ticket("OTO-AS-OK-1", "OBO-FAKE-A", "closed", "low", None, "2026-10-26"),
+        ]
+        report = build_maintenance_report(
+            self.page, tickets, self.crosswalk, self.as_of, delivery_ledger=ledger
+        )
+        self.assertEqual(len(report.construction_quarantined), 1)
+        by_cid = {r["customer_id"]: r for r in report.rows}
+        self.assertEqual(by_cid["CRM-FAKE-01"]["priority"], "待人工核实")
+        self.assertIn("转正式维保前须补录", by_cid["CRM-FAKE-01"]["review_needed"])
+
 
 if __name__ == "__main__":
     unittest.main()
