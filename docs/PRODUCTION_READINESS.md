@@ -2,13 +2,16 @@
 
 - 适用范围：全仓生产切换准入评估（涵盖 `P05`、`P07`、`P08` 与顶层 [`contracts/`](../contracts/README.md)）
 - 关联架构：[docs/ARCHITECTURE.md](ARCHITECTURE.md)
-- 基线输入：`Xoone0/company-os` `149ab84`
+- 原始清单基线：`Xoone0/company-os` `149ab84`
+- 现场反馈分支已合入的主干基线：[`b110f49`](https://github.com/Xoone0/company-os/commit/b110f49ba805268aaaebc75ffbc4ffcd18d939f8)（PR #16）
 - 严格约束：**严禁在回传材料或本代码仓中包含真实客户 PII（姓名/电话/邮箱）、API Token/Cookie/密码、生产数据库转储、内网真实地址或任何非公司业务域资料**
 
 
 ## 2026-11-28 现场核验补充
 
-[FNOS 现场反馈与 Antigravity 规划交接](FNOS_FIELD_FEEDBACK.md) 记录已确认的运行版本、接口差异、技术通知缺口及已修复事项。OTOBO v11.0.18 的服务配置已核对，正式 SLA 仍未配置。CordysCRM 的现场详情接口与仓内候选适配器存在参数形状差异。清单 A、B、D 的正式字段准入和来源链结论仍按下文逐项取证。
+[FNOS 现场反馈与 Antigravity 规划交接](FNOS_FIELD_FEEDBACK.md) 记录运行版本、技术通知缺口及已修复事项。OTOBO v11.0.18 的服务配置已核对，正式 SLA 仍未配置。清单 B 的正式工单字段、枚举和映射仍需以脱敏请求与响应证据核验。
+
+清单 A1 的现场复测确认，当前 Cordys 后端接受 `pageSize=500`、拒绝 501，现有只读 MCP 限制为 100。一轮两页、共 180 条记录的 ID 集合核对一致。清单 A4 的现场复测确认，原生客户详情使用路径参数，当前只读 MCP 的查询参数形式存在解析错误。客户详情扩展字段、跨时间分页一致性和清单 D 的权威来源链仍按下文分别取证。
 
 ---
 
