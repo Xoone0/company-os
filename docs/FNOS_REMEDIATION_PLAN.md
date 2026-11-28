@@ -44,6 +44,9 @@
 - **回滚方法**：
   - 上线前保存旧版 MCP 服务文件副本并记录 SHA-256；若异常直接还原旧文件并重启只读 MCP 容器（耗时 < 1 分钟）。
 
+- **2026-11-28 现场验收**：对既有 `cordys-mcp` 挂载源码实施 [客户详情修复](../ops/fnos/cordys-mcp/server_cordys.py)，并重启该服务。实际 MCP 接口核对通过：未鉴权请求为 HTTP 401，工具清单 9 项，客户列表可读，同一个客户的详情 ID 与列表一致；空白、点段及不存在的 ID 返回结构化错误。线索、商机和联系人的路由维持原有行为，线索详情及客户列表也通过合成回归。
+- **复现和回滚**：在 [Cordys MCP 源码目录](../ops/fnos/cordys-mcp) 运行 `python -B -m unittest -v test_track0b`。旧版挂载文件的 SHA-256 为 `d652167d751a3c8ca1e2830835530065f344ea6cc7abe6dafcc0851dcb46f70c`。仓库源码及 FNOS 挂载文件的 SHA-256 均为 `84a0c677eadd03397870e0a36ee89fa299af00cc15a16fd177a60e3055d31689`。容器复用原镜像 `sha256:ae4e8b7c575fabea88a029b6cae757f342ca2525e07f7c22272d5105c346b35e`。回滚快照标识为 `track0b-84a0c677`。
+
 #### Track 0A（等待 `DEC-01` / `DEC-02` 后推进）：打通 33 条 OTOBO 技术侧通知投递闭环
 
 - **受影响组件**：工作流待发通知队列数据库、OTOBO 事件桥（保持只写队列不动）、`Company Hermes` 默认档案定时任务 / 技术网关档案。
@@ -147,7 +150,7 @@
 
 | 阶段 / Track | 候选 Git Commit | FNOS 实际部署版本 / 文件 SHA-256 | 现场只读/功能验收证据（脱敏） | 既有业务回归结论 | 回滚快照标识 | 状态 |
 |---|---|---|---|---|---|---|
-| Phase 0B（`cordys_get(kind=customer)` 路由修复，可先行） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
+| Phase 0B（`cordys_get(kind=customer)` 路由修复） | [源码和合成回归](../ops/fnos/cordys-mcp) | `cordys-mcp` 源码 `84a0c677…` | 客户详情 ID 与列表一致，空白、点段和不存在 ID 返回结构化错误 | 既有鉴权和客户列表通过，工具清单仍为 9 项 | `track0b-84a0c677`，旧源码 `d652167d…` | `VERIFIED`（FNOS 实测） |
 | Phase 0A（技术通知闭环，待 `DEC-01`/`DEC-02`） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
 | Phase 1A（交付物/豁免工具白名单） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
 | Phase 1B（旁路只读审计 + 历史豁免） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
