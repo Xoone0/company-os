@@ -285,18 +285,39 @@ class BridgeIntegrationTests(unittest.TestCase):
                 self.page, [bad_ticket], self.mapping, self.crosswalk,
                 self.compat, self.engine, date(2026, 10, 27))
 
-    def test_28_finding_5_whitespace_customer_name_passes_through_bridge(self):
-        """第 8 节发现 5：纯空白客户名经适配器→桥接→兼容层→引擎一路原样保留，不替换为 [未提供名称]。"""
-        page = CordysCRMAdapter().normalize_list_response({
-            "_fixture_marker": self.crm["_fixture_marker"],
-            "list": [{"id": "CRM-SPACE-1", "name": "   "}],
-            "total": 1,
-        })
+    def test_28_finding_5_whitespace_customer_name_normalized_to_missing(self):
+        """第 8 节发现 5 修复：纯空白客户名在适配器与桥接层统一判空为 None，在报告中显示 [未提供名称]。"""
         cw = copy.deepcopy(self.crosswalk)
         cw["pairs"] = []
-        r = self.report(page=page, crosswalk=cw)
-        self.assertEqual(r.customers[0]["customer_name"], "   ")
-        self.assertEqual(r.rows[0]["customer_name"], "   ")
+        for blank in ("", "   ", "\t\n"):
+            with self.subTest(blank=blank):
+                page = CordysCRMAdapter().normalize_list_response({
+                    "_fixture_marker": self.crm["_fixture_marker"],
+                    "list": [{"id": "CRM-SPACE-1", "name": blank}],
+                    "total": 1,
+                })
+                r = self.report(page=page, crosswalk=cw)
+                self.assertIsNone(r.customers[0]["customer_name"])
+                self.assertEqual(r.rows[0]["customer_name"], "[未提供名称]")
+
+        from adapters import CustomerPage, CustomerSummary, SOURCE_READONLY_TRANSPORT
+        direct_page = CustomerPage(
+            items=[CustomerSummary(id="CRM-DIRECT-1", name="   ")],
+            total=1,
+            source="synthetic_fixture",
+        )
+        self.assertIsNone(crm_page_to_compat_payload(direct_page)["items"][0]["name"])
+        bad_name_page = CustomerPage(
+            items=[CustomerSummary(id="CRM-DIRECT-2", name=123)],  # type: ignore[arg-type]
+            total=1,
+            source="synthetic_fixture",
+        )
+        with self.assertRaises(TypeError):
+            crm_page_to_compat_payload(bad_name_page)
+
+        ro_page = replace(self.page, source=SOURCE_READONLY_TRANSPORT)
+        with self.assertRaisesRegex(NonSyntheticSourceError, SOURCE_READONLY_TRANSPORT):
+            crm_page_to_compat_payload(ro_page)
 
 
 if __name__ == "__main__":

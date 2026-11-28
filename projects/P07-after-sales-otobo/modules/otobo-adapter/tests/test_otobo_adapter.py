@@ -161,10 +161,64 @@ class OTOBOAdapterTests(unittest.TestCase):
         self.assertIsNone(tickets[0].priority)
         self.assertEqual(tickets[0].followup_on, "")
 
-    def test_31_get_request_path_characterization(self):
-        """候选 C-TICKET-001 第 3 节第 5 项特征锁：get_request 当前未强制前导 '/' 且不做 URL 百分号编码。"""
-        req_rel = self.ad.get_request({"status": "PARTIAL", "get_path": "Ticket/{ticket_id}"}, "A/B C")
-        self.assertEqual(req_rel, {"method": "GET", "path": "Ticket/A/B C", "params": {}})
+    def test_31_get_request_requires_leading_slash_and_url_encodes_ticket_id(self):
+        """候选 C-TICKET-001 第 3 节第 5 项收敛：get_request 强制前导 '/' 且对 ticket_id 做 URL 百分号编码。"""
+        for bad_path in ("", "Ticket/{ticket_id}", "{ticket_id}", "relative/Ticket/{ticket_id}"):
+            with self.subTest(get_path=bad_path):
+                with self.assertRaisesRegex(ContractUnavailableError, "get_path is unavailable/unknown"):
+                    self.ad.get_request({"status": "PARTIAL", "get_path": bad_path}, "T-1")
+        req_encoded = self.ad.get_request({"status": "PARTIAL", "get_path": "/Ticket/{ticket_id}"}, "  A/B C?x=1#f  ")
+        self.assertEqual(req_encoded, {"method": "GET", "path": "/Ticket/A%2FB%20C%3Fx%3D1%23f", "params": {}})
+        req_traversal = self.ad.get_request({"status": "VERIFIED", "get_path": "/Ticket/{ticket_id}"}, "../admin")
+        self.assertEqual(req_traversal, {"method": "GET", "path": "/Ticket/..%2Fadmin", "params": {}})
+
+    def test_32_controlled_iso_timestamp_normalization_switch(self):
+        from datetime import timedelta, timezone
+
+        payload = {
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "demo_ticket_records": [
+                {
+                    "demo_ticket_key": "OTO-TS-1",
+                    "demo_otobo_customer_key": "OBO-FAKE-A",
+                    "demo_ticket_state": "fake_work_open",
+                    "demo_ticket_priority": "fake_level_normal",
+                    "demo_followup_day": "2026-10-28 09:30:00",
+                    "demo_record_update_day": "2026-10-26T20:00:00Z",
+                },
+                {
+                    "demo_ticket_key": "OTO-TS-BAD",
+                    "demo_followup_day": "tomorrow",
+                    "demo_record_update_day": "20261026",
+                },
+            ],
+        }
+        # Default False keeps raw values unchanged.
+        raw_tickets = self.ad.normalize_search_response(payload)
+        self.assertEqual(raw_tickets[0].followup_on, "2026-10-28 09:30:00")
+        self.assertEqual(raw_tickets[0].updated_at, "2026-10-26T20:00:00Z")
+
+        # Explicit True without target_tz normalizes valid ISO timestamps to literal YYYY-MM-DD.
+        norm_tickets = self.ad.normalize_search_response(payload, normalize_iso_timestamps=True)
+        self.assertEqual(norm_tickets[0].followup_on, "2026-10-28")
+        self.assertEqual(norm_tickets[0].updated_at, "2026-10-26")
+        self.assertEqual(norm_tickets[1].followup_on, "tomorrow")
+        self.assertEqual(norm_tickets[1].updated_at, "20261026")
+
+        # Explicit target_tz converts offset-aware timestamps and leaves naive ones unnormalized.
+        tz_plus8 = timezone(timedelta(hours=8))
+        tz_tickets = self.ad.normalize_search_response(
+            payload, normalize_iso_timestamps=True, timestamp_tz=tz_plus8
+        )
+        self.assertEqual(tz_tickets[0].followup_on, "2026-10-28 09:30:00")
+        self.assertEqual(tz_tickets[0].updated_at, "2026-10-27")
+
+        from otobo_adapter import normalize_iso_timestamp_to_date
+        for unchanged in ("2026-02-30", "2026-02-30T12:00:00Z", None, "", 123):
+            self.assertEqual(
+                normalize_iso_timestamp_to_date(unchanged, normalize_iso_timestamps=True),
+                unchanged,
+            )
 
 
 if __name__ == "__main__":
