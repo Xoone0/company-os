@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="Company OS 代码拓扑、跨项目契约与双轨安全门禁数据流图">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090F1D"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0A1222"/>
+    </linearGradient>
+    <linearGradient id="coreGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#172554"/>
+      <stop offset="100%" stop-color="#0F1B33"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.9" fill="#334155" opacity="0.5"/>
+    </pattern>
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
+    </marker>
+    <marker id="arrIndigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#818CF8"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F59E0B"/>
+    </marker>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { fill: #F8FAFC; font-size: 21px; font-weight: 700; }
+      .subtitle { fill: #94A3B8; font-size: 12px; }
+      .sec { fill: #38BDF8; font-size: 11px; font-weight: 700; letter-spacing: 0.7px; }
+      .h3 { fill: #F1F5F9; font-size: 13.5px; font-weight: 700; }
+      .txt { fill: #CBD5E1; font-size: 11.2px; }
+      .muted { fill: #94A3B8; font-size: 10.5px; }
+      .pill { fill: #E2E8F0; font-size: 10px; font-weight: 600; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1200" height="680" rx="16" fill="url(#bg2)"/>
+  <rect x="0" y="0" width="1200" height="680" rx="16" fill="url(#dots)"/>
+  <rect x="1" y="1" width="1198" height="678" rx="15" fill="none" stroke="#1E293B" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="42" class="font title">Company OS · 系统拓扑、跨项目契约与双轨门禁数据流</text>
+  <text x="36" y="62" class="font subtitle">零 demo_* 二次绕路主干 · 双轨执行模式隔离 · 冻结黄金回归基准 (SHA-256) · 172 项离线 CI 守卫</text>
+  <rect x="974" y="24" width="190" height="28" rx="14" fill="#064E3B" stroke="#34D399" stroke-width="1"/>
+  <text x="1069" y="42" text-anchor="middle" class="mono pill">ZERO NETWORK IMPORTS</text>
+
+  <!-- LEFT COLUMN: Adapters & Contracts -->
+  <text x="36" y="94" class="font sec">1. 适配器与跨项目契约输入层</text>
+
+  <!-- P05 CRM Adapter -->
+  <rect x="36" y="106" width="320" height="130" rx="11" fill="#132238" stroke="#38BDF8" stroke-width="1.3"/>
+  <text x="52" y="130" class="font h3">P05 · CordysCRMAdapter</text>
+  <text x="52" y="150" class="mono txt">list_all_customers() / get_customer()</text>
+  <text x="52" y="170" class="font txt">• HTTP 429/502/503 → TransientUpstreamError</text>
+  <text x="52" y="188" class="font txt">• 纯空白客户名判空 → None · 点段 ID 拦截</text>
+  <rect x="52" y="202" width="142" height="22" rx="6" fill="#0C4A6E"/>
+  <text x="123" y="217" text-anchor="middle" class="mono pill">CustomerPage / Detail</text>
+  <rect x="202" y="202" width="138" height="22" rx="6" fill="#1E293B" stroke="#38BDF8" stroke-width="0.7"/>
+  <text x="271" y="217" text-anchor="middle" class="mono pill">OfflineTransport 默认</text>
+
+  <!-- P07 OTOBO Adapter -->
+  <rect x="36" y="254" width="320" height="130" rx="11" fill="#132238" stroke="#34D399" stroke-width="1.3"/>
+  <text x="52" y="278" class="font h3">P07 · OTOBOAdapter (C-TICKET-001)</text>
+  <text x="52" y="298" class="mono txt">search_request / get_request / normalize_*</text>
+  <text x="52" y="318" class="font txt">• 强制单斜杠 "/" · quote(..., safe="") · 拒收点段</text>
+  <text x="52" y="336" class="font txt">• 拦截上游 error 信封 · 受控 ISO 时间戳开关</text>
+  <rect x="52" y="350" width="118" height="22" rx="6" fill="#064E3B"/>
+  <text x="111" y="365" text-anchor="middle" class="mono pill">list[Ticket]</text>
+  <rect x="178" y="350" width="162" height="22" rx="6" fill="#1E293B" stroke="#34D399" stroke-width="0.7"/>
+  <text x="259" y="365" text-anchor="middle" class="mono pill">link_customer → ManualReview</text>
+
+  <!-- P05 D2/D3 Handover & Delivery -->
+  <rect x="36" y="402" width="320" height="122" rx="11" fill="#132238" stroke="#818CF8" stroke-width="1.3"/>
+  <text x="52" y="426" class="font h3">P05 · D2/D3 签约与交付台账</text>
+  <text x="52" y="446" class="mono txt">handover_delivery_service.py</text>
+  <text x="52" y="466" class="font txt">• C-HANDOVER-001：拦截未签署 / 非标准角色</text>
+  <text x="52" y="484" class="font txt">• C-DELIVERY-001：隔离施工工单 + 核验维保期</text>
+  <rect x="52" y="494" width="150" height="20" rx="6" fill="#312E81"/>
+  <text x="127" y="508" text-anchor="middle" class="mono pill">DeliveryLedger (可选)</text>
+
+  <!-- Arrows Left -> Center -->
+  <path d="M 356 171 L 414 171 L 414 250 L 434 250" fill="none" stroke="#38BDF8" stroke-width="2" marker-end="url(#arrCyan)"/>
+  <path d="M 356 319 L 434 319" fill="none" stroke="#34D399" stroke-width="2" marker-end="url(#arrGreen)"/>
+  <path d="M 356 463 L 414 463 L 414 388 L 434 388" fill="none" stroke="#818CF8" stroke-width="2" marker-end="url(#arrIndigo)"/>
+
+  <!-- CENTER COLUMN: Domain Orchestration & Dual-Mode Gate -->
+  <text x="440" y="94" class="font sec" style="fill:#A5B4FC;">2. 标准领域编排主干与双轨安全门禁</text>
+
+  <rect x="440" y="106" width="368" height="418" rx="12" fill="url(#coreGrad)" stroke="#818CF8" stroke-width="1.6"/>
+  <text x="460" y="134" class="font h3" style="font-size:15px;">P05 · maintenance_service.py</text>
+  <text x="460" y="154" class="font muted">直接消费 CustomerPage + Ticket + Crosswalk + DeliveryLedger</text>
+
+  <!-- Dual-Mode Gate Box -->
+  <rect x="458" y="170" width="332" height="162" rx="9" fill="#0B1324" stroke="#38BDF8" stroke-width="1.1"/>
+  <text x="472" y="191" class="font sec">DUAL-TRACK EXECUTION GATE（双轨模式门禁）</text>
+
+  <!-- Synthetic Offline Track -->
+  <rect x="472" y="202" width="304" height="54" rx="7" fill="#132238" stroke="#38BDF8" stroke-width="0.9"/>
+  <text x="484" y="221" class="mono h3" style="font-size:12px; fill:#38BDF8;">SYNTHETIC_OFFLINE（默认）</text>
+  <text x="484" y="238" class="font txt">OfflineTransport / MockTransport · 拒绝非离线来源</text>
+  <text x="484" y="251" class="mono muted">provenance: synthetic:CRM/&lt;id&gt; ; synthetic:OTOBO/...</text>
+
+  <!-- Readonly Verified Track -->
+  <rect x="472" y="264" width="304" height="58" rx="7" fill="#0B2E26" stroke="#34D399" stroke-width="0.9"/>
+  <text x="484" y="283" class="mono h3" style="font-size:12px; fill:#34D399;">READONLY_VERIFIED（受控预留）</text>
+  <text x="484" y="300" class="font txt">需 require_verified_for_readonly 全通 + ReadonlyTransport</text>
+  <text x="484" y="314" class="mono muted">provenance: readonly_verified:CRM/&lt;id&gt; ; ...</text>
+
+  <!-- Core Domain Rules Box -->
+  <rect x="458" y="346" width="332" height="160" rx="9" fill="#0F1B2E" stroke="#6366F1" stroke-width="1"/>
+  <text x="472" y="368" class="font sec" style="fill:#C4B5FD;">DOMAIN PRIORITIZATION RULES（保守排序引擎）</text>
+  <text x="472" y="390" class="font txt">1. 仅按显式 Crosswalk 关联，绝不按客户名模糊匹配</text>
+  <text x="472" y="410" class="font txt">2. 同工单精确指纹去重；多版本内容冲突强制转人工</text>
+  <text x="472" y="430" class="font txt">3. 14 天陈旧度守卫（14 天 P2，15 天待人工核实）</text>
+  <text x="472" y="450" class="font txt">4. 隔离 C-DELIVERY-001 施工工单，不误计售后逾期</text>
+  <text x="472" y="470" class="font txt">5. 缺失/未知状态、未来日期或维保期届满均 Fail-Closed</text>
+  <text x="472" y="492" class="mono muted">输出等级：P1-优先联系 &gt; 待人工核实 &gt; P2 &gt; P3</text>
+
+  <!-- Arrow Center -> Right Top -->
+  <path d="M 808 260 L 856 260" fill="none" stroke="#34D399" stroke-width="2.2" marker-end="url(#arrGreen)"/>
+
+  <!-- RIGHT COLUMN: Outputs & P08 -->
+  <text x="862" y="94" class="font sec" style="fill:#34D399;">3. 业务产物与独立 D5 门禁</text>
+
+  <!-- MaintenanceReport Outputs -->
+  <rect x="862" y="106" width="302" height="230" rx="11" fill="#132238" stroke="#34D399" stroke-width="1.3"/>
+  <text x="878" y="132" class="font h3">MaintenanceReport 产物</text>
+  <text x="878" y="152" class="font muted">脱敏、可审计、禁止自动外发客户消息</text>
+  <rect x="878" y="166" width="270" height="30" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.5"/>
+  <text x="892" y="185" class="mono txt">followup_list.csv / .md（优先级清单）</text>
+  <rect x="878" y="204" width="270" height="30" rx="6" fill="#0F172A" stroke="#F59E0B" stroke-opacity="0.5"/>
+  <text x="892" y="223" class="mono txt">unmatched_tickets.json（人工核实）</text>
+  <rect x="878" y="242" width="270" height="30" rx="6" fill="#0F172A" stroke="#818CF8" stroke-opacity="0.5"/>
+  <text x="892" y="261" class="mono txt">mapping_evidence.json（模式与溯源）</text>
+  <rect x="878" y="280" width="270" height="38" rx="6" fill="#0B2E26" stroke="#34D399" stroke-opacity="0.7"/>
+  <text x="892" y="297" class="mono txt">construction_quarantined</text>
+  <text x="892" y="311" class="font muted">已隔离施工工单审计清单</text>
+
+  <!-- P08 D5 Content Registry -->
+  <rect x="862" y="356" width="302" height="168" rx="11" fill="#132238" stroke="#F59E0B" stroke-width="1.3"/>
+  <text x="878" y="382" class="font h3">P08 · D5 内容资产门禁</text>
+  <text x="878" y="402" class="mono txt">registry_validator.py</text>
+  <text x="878" y="424" class="font txt">• 强制 domain == "COMPANY" 单线边界</text>
+  <text x="878" y="444" class="font txt">• 五阶段 16 项字段 + 版本链 + 素材许可</text>
+  <text x="878" y="464" class="font txt">• 任一权利 UNKNOWN → 强锁外发门禁</text>
+  <rect x="878" y="480" width="128" height="24" rx="6" fill="#78350F"/>
+  <text x="942" y="496" text-anchor="middle" class="mono pill">HOLD_FOR_REVIEW</text>
+  <rect x="1014" y="480" width="134" height="24" rx="6" fill="#1E293B" stroke="#F59E0B" stroke-width="0.7"/>
+  <text x="1081" y="496" text-anchor="middle" class="mono pill">BLOCKED_PENDING</text>
+
+  <!-- BOTTOM BAR: Golden Baseline + Offline CI Guardrails -->
+  <rect x="36" y="544" width="554" height="106" rx="11" fill="#161D2E" stroke="#F59E0B" stroke-dasharray="6,4" stroke-width="1.2"/>
+  <text x="54" y="568" class="font sec" style="fill:#FBBF24;">FROZEN GOLDEN BASELINE（历史对照基准 · 不可变）</text>
+  <text x="54" y="590" class="mono txt">compatibility/compat.py  +  compatibility/followup_v0.py</text>
+  <text x="54" y="610" class="font txt">• SHA-256 校验和硬锁（一字未改），59 项历史测试全通（26 + 33）</text>
+  <text x="54" y="629" class="font txt">• 与 maintenance_service.py 逐场景对照，证明去 demo_* 重构零行为漂移</text>
+
+  <rect x="610" y="544" width="554" height="106" rx="11" fill="#0F232E" stroke="#38BDF8" stroke-width="1.3"/>
+  <text x="628" y="568" class="font sec">OFFLINE CI GUARDRAILS（GitHub Actions · Python 3.11 &amp; 3.12）</text>
+  <text x="628" y="590" class="mono txt">python -B tools/check_offline.py  →  6 Suites / 172 Tests PASS</text>
+  <text x="628" y="610" class="font txt">• AST 零网络库导入校验 · 全仓 Markdown 相对链接 0 断链检查</text>
+  <text x="628" y="629" class="font txt">• CONTRACT_REFERENCES.yaml 禁用门禁 · 55/55 破坏性变异拦截</text>
+
+  <!-- Subtle parity line from Center to Golden Baseline -->
+  <path d="M 520 524 L 520 542" fill="none" stroke="#F59E0B" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrAmber)"/>
+</svg>
