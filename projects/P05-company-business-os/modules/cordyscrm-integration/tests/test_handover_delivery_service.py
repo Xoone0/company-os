@@ -221,6 +221,7 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
         for patch in (
             {"delivery_stage": "in_construction"},
             {"acceptance_ref": None},
+            {"created_on": "2026-10-26", "accepted_on": "2026-10-25"},
             {"maintenance_start_on": "2026-11-01", "maintenance_end_on": "2027-10-31"},
             {"maintenance_start_on": "2026-10-26", "maintenance_end_on": "2026-10-20"},
         ):
@@ -231,6 +232,11 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
                 ledger = DeliveryLedger.build([h], [d], known_customer_ids={"CRM-FAKE-01"}, as_of=self.as_of)
                 report = build_maintenance_report(one_page, closed_ticket, cw, self.as_of, delivery_ledger=ledger)
                 self.assertEqual(report.rows[0]["priority"], "待人工核实")
+                if patch.get("created_on") == "2026-10-26":
+                    ctx = ledger.customer_contexts["CRM-FAKE-01"]
+                    self.assertEqual(ctx.window_status, "UNVERIFIED")
+                    self.assertTrue(any("验收日期早于立项日期" in i for i in ctx.review_issues))
+                    self.assertIn("验收日期早于立项日期", report.rows[0]["review_needed"])
 
     def test_06_crm_detail_enrichment_in_maintenance_service(self):
         routes = {
@@ -330,6 +336,410 @@ class HandoverDeliveryServiceTests(unittest.TestCase):
         self.assertEqual(report.rows[0]["priority"], "P3-暂不需跟进")
         self.assertEqual(report.rows[0]["customer_name"], "只读详情客户")
         self.assertIn("readonly_verified:CRM/CRM-RO-1", report.rows[0]["provenance"])
+
+    def test_08_legacy_grandfathered_handover_and_cutover_date_guard(self):
+        legacy_raw = {
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "handover_id": "HO-LEGACY-01",
+            "crm_customer_id": "CRM-FAKE-01",
+            "contract_ref": "",
+            "contract_status": "unknown",
+            "created_on": "2026-10-15",
+            "from_role": "Sales Agent",
+            "to_role": "Project Agent",
+            "legacy_grandfathered": True,
+            "legacy_waiver_reason": "FNOS 2026-11-28 切分前已由商机桥立项的技术执行在途项目",
+        }
+        # Default strict parser rejects legacy_grandfathered records!
+        with self.assertRaisesRegex(HandoverContractError, "allow_legacy_missing_contract"):
+            parse_handover_record(legacy_raw)
+
+        # Missing waiver reason or missing created_on is rejected even when allow_legacy_missing_contract=True!
+        no_reason = copy.deepcopy(legacy_raw)
+        no_reason["legacy_waiver_reason"] = "   "
+        with self.assertRaisesRegex(HandoverContractError, "legacy_waiver_reason"):
+            parse_handover_record(no_reason, allow_legacy_missing_contract=True)
+
+        no_created = copy.deepcopy(legacy_raw)
+        no_created.pop("created_on")
+        with self.assertRaisesRegex(HandoverContractError, "created_on"):
+            parse_handover_record(no_created, allow_legacy_missing_contract=True)
+
+        rec = parse_handover_record(legacy_raw, allow_legacy_missing_contract=True)
+        self.assertIsNone(rec.contract_ref)
+        self.assertTrue(rec.legacy_grandfathered)
+
+        # Missing legacy_cutover_date MUST block legacy waiver (cannot skip cutover check!)
+        no_cutover = assess_handover_for_delivery(
+            rec,
+            known_customer_ids={"CRM-FAKE-01"},
+            as_of=self.as_of,
+            legacy_cutover_date=None,
+        )
+        self.assertFalse(no_cutover.eligible_for_delivery)
+        self.assertEqual(no_cutover.status, "MANUAL_REVIEW")
+        self.assertTrue(any("legacy_cutover_date" in r for r in no_cutover.reasons))
+
+        # Pre-cutover legacy project is allowed under LEGACY_GRANDFATHERED with explicit audit warning
+        ok = assess_handover_for_delivery(
+            rec,
+            known_customer_ids={"CRM-FAKE-01"},
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 20),
+        )
+        self.assertTrue(ok.eligible_for_delivery)
+        self.assertEqual(ok.status, "LEGACY_GRANDFATHERED")
+        self.assertTrue(any("合同编号为空" in w for w in ok.warnings))
+
+        # Post-cutover project cannot abuse legacy_grandfathered!
+        post_cutover = assess_handover_for_delivery(
+            rec,
+            known_customer_ids={"CRM-FAKE-01"},
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 10),
+        )
+        self.assertFalse(post_cutover.eligible_for_delivery)
+        self.assertEqual(post_cutover.status, "MANUAL_REVIEW")
+        self.assertTrue(any("晚于历史豁免切分日" in r for r in post_cutover.reasons))
+
+        # Future created_on rejected even if legacy_cutover_date is in the future
+        future_raw = copy.deepcopy(legacy_raw)
+        future_raw["created_on"] = "2026-10-29"
+        future_rec = parse_handover_record(future_raw, allow_legacy_missing_contract=True)
+        future_res = assess_handover_for_delivery(
+            future_rec,
+            known_customer_ids={"CRM-FAKE-01"},
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 11, 1),
+        )
+        self.assertFalse(future_res.eligible_for_delivery)
+        self.assertTrue(any("位于未来" in r for r in future_res.reasons))
+
+        # Unknown CRM customer still blocked even under legacy_grandfathered!
+        unknown_cust = assess_handover_for_delivery(
+            rec,
+            known_customer_ids=set(),
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 20),
+        )
+        self.assertFalse(unknown_cust.eligible_for_delivery)
+
+    def test_09_legacy_in_flight_delivery_cutover_guard_and_strict_shadow_audit(self):
+        from handover_delivery_service import DeliveryRecord, run_shadow_compliance_audit
+
+        legacy_delivery_raw = {
+            "_fixture_marker": SYNTHETIC_MARKER,
+            "project_id": "PRJ-FNOS-INFLIGHT-01",
+            "handover_id": None,
+            "crm_customer_id": "CRM-FAKE-01",
+            "delivery_stage": "in_construction",
+            "construction_ticket_refs": ["OTO-BUILD-INFLIGHT-1"],
+            "created_on": "2026-10-15",
+            "legacy_grandfathered": True,
+            "legacy_waiver_reason": "FNOS 既有技术执行阶段在途项目（合同编号待补录）",
+        }
+        # Default strict parser rejects legacy in-flight delivery without handover_id
+        with self.assertRaisesRegex(DeliveryContractError, "allow_legacy_in_flight"):
+            parse_delivery_record(legacy_delivery_raw)
+
+        # Missing created_on on legacy delivery is rejected fail-closed!
+        no_created = copy.deepcopy(legacy_delivery_raw)
+        no_created.pop("created_on")
+        with self.assertRaisesRegex(DeliveryContractError, "created_on"):
+            parse_delivery_record(no_created, allow_legacy_in_flight=True)
+
+        legacy_d = parse_delivery_record(legacy_delivery_raw, allow_legacy_in_flight=True)
+        known_ids = {c.id for c in self.page.items}
+
+        # DeliveryLedger.build MUST enforce legacy_cutover_date and created_on <= legacy_cutover_date!
+        with self.assertRaisesRegex(DeliveryContractError, "legacy_cutover_date"):
+            DeliveryLedger.build([], [legacy_d], known_customer_ids=known_ids, as_of=self.as_of)
+
+        with self.assertRaisesRegex(DeliveryContractError, "after legacy_cutover_date"):
+            DeliveryLedger.build(
+                [],
+                [legacy_d],
+                known_customer_ids=known_ids,
+                as_of=self.as_of,
+                legacy_cutover_date=date(2026, 10, 10),
+            )
+
+        # Direct DeliveryRecord construction without created_on is also rejected by DeliveryLedger.build
+        direct_missing_date = DeliveryRecord(
+            project_id="PRJ-DIRECT-NO-DATE",
+            handover_id=None,
+            crm_customer_id="CRM-FAKE-01",
+            delivery_stage="in_construction",
+            source=SOURCE_SYNTHETIC_FIXTURE,
+            legacy_grandfathered=True,
+            legacy_waiver_reason="waiver",
+            created_on=None,
+        )
+        with self.assertRaisesRegex(DeliveryContractError, "created_on"):
+            DeliveryLedger.build(
+                [],
+                [direct_missing_date],
+                known_customer_ids=known_ids,
+                as_of=self.as_of,
+                legacy_cutover_date=date(2026, 10, 20),
+            )
+
+        # Valid pre-cutover legacy in-flight project succeeds in DeliveryLedger.build
+        ledger = DeliveryLedger.build(
+            [],
+            [legacy_d],
+            known_customer_ids=known_ids,
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 20),
+        )
+        audit = run_shadow_compliance_audit(ledger, as_of=self.as_of)
+        self.assertEqual(audit.legacy_grandfathered_projects, ("PRJ-FNOS-INFLIGHT-01",))
+        self.assertEqual(audit.missing_contract_refs, ("PRJ-FNOS-INFLIGHT-01",))
+        self.assertTrue(any("PRJ-FNOS-INFLIGHT-01" in v for v in audit.strict_violations))
+        self.assertEqual(audit.construction_tickets_quarantined, ("OTO-BUILD-INFLIGHT-1",))
+        self.assertFalse(audit.ready_for_strict_enforcement)
+
+        # Still quarantines construction tickets and keeps maintenance window fail-closed (待人工核实)!
+        tickets = [
+            self.Ticket("OTO-BUILD-INFLIGHT-1", "OBO-FAKE-A", "open", "high", "2026-10-20", "2026-10-26"),
+            self.Ticket("OTO-AS-OK-1", "OBO-FAKE-A", "closed", "low", None, "2026-10-26"),
+        ]
+        report = build_maintenance_report(
+            self.page, tickets, self.crosswalk, self.as_of, delivery_ledger=ledger
+        )
+        self.assertEqual(len(report.construction_quarantined), 1)
+        by_cid = {r["customer_id"]: r for r in report.rows}
+        self.assertEqual(by_cid["CRM-FAKE-01"]["priority"], "待人工核实")
+        self.assertIn("转正式维保前须补录", by_cid["CRM-FAKE-01"]["review_needed"])
+
+    def test_10_formal_maintenance_requires_signed_contract_even_if_legacy_waived(self):
+        from handover_delivery_service import run_shadow_compliance_audit
+
+        one_page = CustomerPage(
+            items=[CustomerSummary(id="CRM-FAKE-01", name="模拟甲")],
+            total=1,
+            source=SOURCE_SYNTHETIC_FIXTURE,
+        )
+        cw = Crosswalk.from_mapping({"OBO-FAKE-A": "CRM-FAKE-01"}, source=SOURCE_SYNTHETIC_CROSSWALK)
+        closed_ticket = [self.Ticket("T-OK", "OBO-FAKE-A", "closed", "low", None, "2026-10-26")]
+
+        for bad_status in ("void", "pending_approval", "unknown"):
+            with self.subTest(contract_status=bad_status):
+                h_raw = {
+                    "_fixture_marker": SYNTHETIC_MARKER,
+                    "handover_id": "HO-LEGACY-UNSIGNED",
+                    "crm_customer_id": "CRM-FAKE-01",
+                    "contract_ref": "CTR-LEGACY-DRAFT-01",
+                    "contract_status": bad_status,
+                    "created_on": "2026-10-15",
+                    "from_role": "Sales Agent",
+                    "to_role": "Project Agent",
+                    "maintenance_clause_present": True,
+                    "legacy_grandfathered": True,
+                    "legacy_waiver_reason": "历史在途项目豁免",
+                }
+                d_raw = {
+                    "_fixture_marker": SYNTHETIC_MARKER,
+                    "project_id": "PRJ-LEGACY-ACCEPTED",
+                    "handover_id": "HO-LEGACY-UNSIGNED",
+                    "crm_customer_id": "CRM-FAKE-01",
+                    "delivery_stage": "accepted",
+                    "created_on": "2026-10-16",
+                    "acceptance_ref": "ACC-LEGACY-01",
+                    "accepted_on": "2026-10-25",
+                    "maintenance_start_on": "2026-10-26",
+                    "maintenance_end_on": "2027-10-25",
+                }
+                h = parse_handover_record(h_raw, allow_legacy_missing_contract=True)
+                d = parse_delivery_record(d_raw)
+                ledger = DeliveryLedger.build(
+                    [h],
+                    [d],
+                    known_customer_ids={"CRM-FAKE-01"},
+                    as_of=self.as_of,
+                    legacy_cutover_date=date(2026, 10, 20),
+                )
+                # Waived for delivery execution, but MUST NOT become ACTIVE formal maintenance!
+                self.assertTrue(ledger.handover_assessments["HO-LEGACY-UNSIGNED"].eligible_for_delivery)
+                ctx = ledger.customer_contexts["CRM-FAKE-01"]
+                self.assertEqual(ctx.window_status, "UNVERIFIED")
+                self.assertTrue(any("非 signed" in i for i in ctx.review_issues))
+
+                report = build_maintenance_report(
+                    one_page, closed_ticket, cw, self.as_of, delivery_ledger=ledger
+                )
+                self.assertEqual(report.rows[0]["priority"], "待人工核实")
+
+                audit = run_shadow_compliance_audit(ledger, as_of=self.as_of)
+                self.assertFalse(audit.ready_for_strict_enforcement)
+                self.assertTrue(any("非 signed" in v for v in audit.strict_violations))
+                self.assertEqual(audit.legacy_grandfathered_projects, ("PRJ-LEGACY-ACCEPTED",))
+
+    def test_11_shadow_compliance_audit_enforces_strict_delivery_and_clean_readiness(self):
+        from handover_delivery_service import run_shadow_compliance_audit
+
+        handovers = [parse_handover_record(r) for r in self.handover_doc["records"]]
+        deliveries = [parse_delivery_record(r) for r in self.delivery_doc["records"]]
+        known_ids = {c.id for c in self.page.items}
+
+        clean_ledger = DeliveryLedger.build(
+            handovers, deliveries, known_customer_ids=known_ids, as_of=self.as_of
+        )
+        clean_audit = run_shadow_compliance_audit(clean_ledger, as_of=self.as_of)
+        self.assertEqual(clean_audit.strict_violations, ())
+        self.assertEqual(clean_audit.legacy_grandfathered_projects, ())
+        self.assertEqual(clean_audit.missing_contract_refs, ())
+        self.assertTrue(clean_audit.ready_for_strict_enforcement)
+
+        # Delivery-level strict violations MUST be caught by shadow audit (never ready_for_strict_enforcement!)
+        for label, patch, expected_substr in (
+            ("unknown_stage", {"delivery_stage": "unknown_stage"}, "未知"),
+            ("missing_acceptance_ref", {"acceptance_ref": None}, "缺失验收单编号"),
+            ("inverted_maintenance", {"maintenance_start_on": "2026-10-26", "maintenance_end_on": "2026-10-20"}, "维保有效期"),
+            ("future_accepted_on", {"accepted_on": "2026-10-29"}, "验收日期"),
+            (
+                "unaccepted_with_past_accepted_on",
+                {"delivery_stage": "in_construction", "accepted_on": "2026-10-25"},
+                "未验收阶段",
+            ),
+            (
+                "unaccepted_with_invalid_accepted_on",
+                {"delivery_stage": "pending_acceptance", "accepted_on": "not-a-date"},
+                "验收日期无效或晚于基准日",
+            ),
+            (
+                "unaccepted_with_future_accepted_on",
+                {"delivery_stage": "planned", "accepted_on": "2026-10-29"},
+                "验收日期无效或晚于基准日",
+            ),
+            (
+                "unaccepted_with_inverted_maintenance",
+                {
+                    "delivery_stage": "in_construction",
+                    "accepted_on": None,
+                    "maintenance_start_on": "2026-10-26",
+                    "maintenance_end_on": "2026-10-20",
+                },
+                "维保有效期",
+            ),
+            (
+                "accepted_before_created_on",
+                {"created_on": "2026-10-26", "accepted_on": "2026-10-25"},
+                "验收日期早于立项日期",
+            ),
+        ):
+            with self.subTest(case=label):
+                bad_d_raw = copy.deepcopy(self.delivery_doc["records"][0])
+                bad_d_raw.update(patch)
+                bad_d = parse_delivery_record(bad_d_raw)
+                bad_ledger = DeliveryLedger.build(
+                    [handovers[0]], [bad_d], known_customer_ids=known_ids, as_of=self.as_of
+                )
+                bad_audit = run_shadow_compliance_audit(bad_ledger, as_of=self.as_of)
+                self.assertFalse(bad_audit.ready_for_strict_enforcement)
+                self.assertTrue(
+                    any(expected_substr in v for v in bad_audit.strict_violations),
+                    f"expected {expected_substr!r} in {bad_audit.strict_violations!r}",
+                )
+
+        # Standalone legacy handover (without delivery yet) must still trigger strict violations in shadow audit!
+        standalone_legacy_h = parse_handover_record(
+            {
+                "_fixture_marker": SYNTHETIC_MARKER,
+                "handover_id": "HO-LEG-STANDALONE",
+                "crm_customer_id": "CRM-FAKE-01",
+                "contract_ref": "CTR-DRAFT-ONLY",
+                "contract_status": "pending_approval",
+                "created_on": "2026-10-15",
+                "from_role": "Sales Agent",
+                "to_role": "Project Agent",
+                "legacy_grandfathered": True,
+                "legacy_waiver_reason": "历史豁免在途",
+            },
+            allow_legacy_missing_contract=True,
+        )
+        standalone_ledger = DeliveryLedger.build(
+            [standalone_legacy_h],
+            [],
+            known_customer_ids=known_ids,
+            as_of=self.as_of,
+            legacy_cutover_date=date(2026, 10, 20),
+        )
+        standalone_audit = run_shadow_compliance_audit(standalone_ledger, as_of=self.as_of)
+        self.assertFalse(standalone_audit.ready_for_strict_enforcement)
+        self.assertTrue(any("非 signed" in v for v in standalone_audit.strict_violations))
+
+        # Delivery reusing a pre-cutover legacy handover MUST provide valid created_on <= legacy_cutover_date
+        legacy_h = parse_handover_record(
+            {
+                "_fixture_marker": SYNTHETIC_MARKER,
+                "handover_id": "HO-LEG-REUSE",
+                "crm_customer_id": "CRM-FAKE-01",
+                "contract_ref": "",
+                "contract_status": "unknown",
+                "created_on": "2026-10-15",
+                "from_role": "Sales Agent",
+                "to_role": "Project Agent",
+                "legacy_grandfathered": True,
+                "legacy_waiver_reason": "历史豁免",
+            },
+            allow_legacy_missing_contract=True,
+        )
+        missing_date_reuse_d = parse_delivery_record(
+            {
+                "_fixture_marker": SYNTHETIC_MARKER,
+                "project_id": "PRJ-REUSE-NO-DATE",
+                "handover_id": "HO-LEG-REUSE",
+                "crm_customer_id": "CRM-FAKE-01",
+                "delivery_stage": "in_construction",
+            }
+        )
+        with self.assertRaisesRegex(DeliveryContractError, "requires valid created_on date"):
+            DeliveryLedger.build(
+                [legacy_h],
+                [missing_date_reuse_d],
+                known_customer_ids=known_ids,
+                as_of=self.as_of,
+                legacy_cutover_date=date(2026, 10, 20),
+            )
+
+        pre_cutover_reuse_d = parse_delivery_record(
+            {
+                "_fixture_marker": SYNTHETIC_MARKER,
+                "project_id": "PRJ-REUSE-NO-CUTOVER",
+                "handover_id": "HO-LEG-REUSE",
+                "crm_customer_id": "CRM-FAKE-01",
+                "delivery_stage": "in_construction",
+                "created_on": "2026-10-16",
+            }
+        )
+        with self.assertRaisesRegex(DeliveryContractError, "requires explicit legacy_cutover_date"):
+            DeliveryLedger.build(
+                [legacy_h],
+                [pre_cutover_reuse_d],
+                known_customer_ids=known_ids,
+                as_of=self.as_of,
+                legacy_cutover_date=None,
+            )
+
+        post_cutover_d = parse_delivery_record(
+            {
+                "_fixture_marker": SYNTHETIC_MARKER,
+                "project_id": "PRJ-POST-CUTOVER",
+                "handover_id": "HO-LEG-REUSE",
+                "crm_customer_id": "CRM-FAKE-01",
+                "delivery_stage": "in_construction",
+                "created_on": "2026-10-25",
+            }
+        )
+        with self.assertRaisesRegex(DeliveryContractError, "cannot reuse legacy handover"):
+            DeliveryLedger.build(
+                [legacy_h],
+                [post_cutover_d],
+                known_customer_ids=known_ids,
+                as_of=self.as_of,
+                legacy_cutover_date=date(2026, 10, 20),
+            )
 
 
 if __name__ == "__main__":
