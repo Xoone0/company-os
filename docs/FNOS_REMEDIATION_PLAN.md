@@ -80,14 +80,17 @@
 
 ### Phase 1（P1｜解除工作流操作卡点 + 旁路只读守卫与历史在途项目兼容）
 
-#### Track 1A：补齐 Hermes 工作流 MCP 工具白名单
+#### Track 1A：补齐 Hermes 工作流 MCP 工具白名单（第一批先收敛交付物登记；豁免待 `DEC-03`）
 
 - **受影响组件**：`Company Hermes` 工作流 MCP 白名单配置、工作流服务交付物登记与豁免 API。
-- **变更要点**：
-  - 在白名单中新增 **交付物登记** 工具，使角色能正常履行工作流状态机已要求的交付物检查；
-  - 新增 **受控豁免** 工具，强制要求填写非空 `waiver_reason` 与审批角色标识（并落审计日志），严禁无理由静默跳过交付物。
-- **验收证据**：使用测试/沙箱流程完成 1 次交付物登记与 1 次带原因审计记录的豁免操作，工作流状态机正常推进。
-- **回滚方法**：从白名单配置移除新增两个工具名并重载 Hermes 配置，不影响工作流数据库结构。
+- **仓内第一批已落地（纯离线候选，未部署 FNOS）**：
+  - 候选契约 [`C-DELIVERABLE-001.md`](../contracts/C-DELIVERABLE-001.md) 与离线参考实现 [`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py)（合成回归 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)，`DR#01–20`）：锁定 `SYNTHETIC_OFFLINE`、默认全拒绝角色门禁（待 `DEC-06`）、幂等键与内容去重、受控引用与 SHA-256 校验、防篡改 SHA-256 审计链，并显式拒绝任何 `waiver*` 字段（`WAIVER_PENDING_DEC_03`）。
+  - 建议白名单差异与实施阻塞清单见 [Hermes 插件来源收敛与 Track 1A 阻塞报告](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)。
+- **分批变更要点**：
+  - **Track 1A-1（交付物登记，当前被阻塞于 B1–B4）**：在核验现场真实 Workflow MCP 工具名（当前占位 `PENDING_LIVE_WORKFLOW_MCP_TOOL_NAME`）、阶段交付物目录与 `DEC-06` 角色授权矩阵后，仅在白名单中新增 **交付物登记** 工具，使授权角色能履行工作流状态机已要求的交付物检查；
+  - **Track 1A-2（受控豁免，仅方案，待 `DEC-03`）**：白名单当前**排除豁免工具**；待 `DEC-03` 确认允许角色与审批链后，再独立实现强制非空 `waiver_reason`、审批角色标识与防篡改审计记录的豁免工具，严禁无理由静默跳过交付物。
+- **验收证据**：解阻塞后使用测试/沙箱流程完成 1 次授权角色交付物登记（含幂等重放、未授权角色拒收与审计链核验）；豁免操作待 `DEC-03` 后单独验收。
+- **回滚方法**：从白名单配置移除新增工具名并重载 Hermes 配置，不影响工作流数据库结构。
 
 #### Track 1B：D2/D3 业务守卫采用「先旁路只读审计 + 历史项目豁免」平滑接入
 
@@ -113,12 +116,15 @@
 ### Phase 2（P1–P2｜供应链与 `SOURCE → BUILD → IMAGE → CONTAINER` 来源链收敛）
 
 - **受影响组件**：`companyos-integration` v0.1.0（工作区副本 vs. 已加载插件 3 个差异文件）、`OTOBO MCP` + 事件桥、`Workflow MCP`、`CordysCRM MCP`。
+- **2026-11-28 核查进展（见 [Hermes 插件来源收敛报告](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)）**：
+  - Codex 现场脱敏核对确认两份副本均无 Git 工作树，16 个 `.py` 文件中 13 个字节一致，差异锁定为 `__init__.py`（无函数体 AST 差异，仍须核验 `<module>` 顶层语句/导入）、`companyos/adapters/cordys.py`（`_call`、`_record`、`read`、`write`）与 `companyos/api.py`（`_audit`、`_resource`、`companyos_audit_verify`、`companyos_status`）。
+  - 仓内已提供纯标准库零泄漏对比工具 [`tools/plugin_drift_manifest.py`](../tools/plugin_drift_manifest.py)（`PDM#01–08`）与逐文件权威裁决准则；因权威源码尚未入仓，当前状态为 `BLOCKED`（待在授权 FNOS 产出脱敏差异裁决并按 `ops/fnos/companyos-integration/` 归档）。
 - **实施顺序**：
-  1. **盘点 3 处本地漂移（优先）**：在授权 FNOS 环境比对 `companyos-integration` 存在差异的 3 个 Python 文件（工具注册、审批 API、Cordys 适配器），输出脱敏差异说明，明确哪一侧为当前生效权威版本，合并回受控 Git 仓库并冻结直接手改绑定挂载目录。
+  1. **盘点并裁决 3 处本地漂移（优先）**：在授权 FNOS 环境运行 `python3 -B tools/plugin_drift_manifest.py --left <workspace> --right <loaded>`，按 [来源收敛报告](HERMES_PLUGIN_SOURCE_CONVERGENCE.md) 逐文件裁决并对照 `CordysCRMAdapter` / `AG#01–07` / 审计链完整性，收敛至 `ops/fnos/companyos-integration/` 并冻结直接手改绑定挂载目录。
   2. **登记首批来源链账本（回填 [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) 清单 D1）**：
      - 第 1 批：`companyos-integration` 插件（风险最高，直接参与 CRM 审批与工具注册）；
      - 第 2 批：`OTOBO MCP`（已有构建输入与运行镜像 SHA-256 一致基础，补齐权威 Git Commit 即可闭环）及 OTOBO 事件桥；
-     - 第 3 批：`CordysCRM MCP`（在 Track 0B 修复 `kind=customer` 并后续核验其他实体后固化版本）与 `Workflow MCP`。
+     - 第 3 批：`CordysCRM MCP`（Track 0B 客户详情已入 `ops/fnos/cordys-mcp/`，后续核验其他实体后固化版本）与 `Workflow MCP`。
 - **验收证据**：每个组件具备完整的非秘密 `Git Commit → 文件/构建产物 SHA-256 → 镜像 Digest → 运行容器名` 四元组，重启容器后运行版本与登记一致。
 - **回滚方法**：保留变更前容器镜像 Digest 与旧挂载目录只读快照，按 Digest 回滚重启。
 
@@ -140,9 +146,10 @@
 |---|---|---|---|
 | **DEC-01** | Phase 0A | 技术通知消费方式（重启技术网关档案 vs. 默认档案独立任务）及目标技术群/通道 | 保持现状不自动外发（不阻断 Track 0B 先行） |
 | **DEC-02** | Phase 0A | 存量 `33` 条待发技术通知处置方式（双方均倾向：合并为 1 条脱敏摘要便于一次核对并控量） | 冻结存量队列不批量倾泻 |
-| **DEC-03** | Phase 1A | 工作流 MCP「豁免」工具的允许操作角色与强制审批条件 | 暂不开放无审计豁免 |
+| **DEC-03** | Phase 1A | 工作流 MCP「豁免」工具的允许操作角色与强制审批条件 | 暂不开放无审计豁免，登记入口显式拒收 `waiver*` |
 | **DEC-04** | Phase 1B | 历史无合同在途项目的切分日（`legacy_cutover_date`）与补录截止要求 | 仅运行只读旁路巡检，不阻断现网写入 |
 | **DEC-05** | Phase 3 | 正式售后 SLA 口径（响应/解决时限、暂停与升级）及 P08 权利负责人 | 保持 `UNVERIFIED` / `HOLD_FOR_REVIEW` |
+| **DEC-06** | Phase 1A | 工作流 MCP「交付物登记」工具的角色授权矩阵（角色 × 阶段 × 交付物类型）及受控引用命名空间 | `RolePolicy.deny_all()` 默认全拒绝，白名单保持不变 |
 
 ---
 
@@ -152,7 +159,7 @@
 |---|---|---|---|---|---|---|
 | Phase 0B（`cordys_get(kind=customer)` 路由修复） | [源码和合成回归](../ops/fnos/cordys-mcp) | `cordys-mcp` 源码 `84a0c677…` | 客户详情 ID 与列表一致，空白、点段和不存在 ID 返回结构化错误 | 既有鉴权和客户列表通过，工具清单仍为 9 项 | `track0b-84a0c677`，旧源码 `d652167d…` | `VERIFIED`（FNOS 实测） |
 | Phase 0A（技术通知闭环，待 `DEC-01`/`DEC-02`） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
-| Phase 1A（交付物/豁免工具白名单） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
+| Phase 1A（交付物登记入口；豁免待 `DEC-03`） | [契约与离线实现](../contracts/C-DELIVERABLE-001.md)（`DR#01–20`） | `PENDING`（未部署） | 离线 `DR#01–20` 通过；现场待 B1–B4 与 `DEC-06` 解阻塞 | 未改动 FNOS 线上配置与权限 | `N/A`（未部署） | `BLOCKED`（待源码/工具名/`DEC-06`） |
 | Phase 1B（旁路只读审计 + 历史豁免） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
-| Phase 2（3 漂移文件收敛 + 清单 D1） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
+| Phase 2（3 漂移文件收敛 + 清单 D1） | [收敛报告与清单工具](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)（`PDM#01–08`） | `PENDING`（现场确认 13 一致 / 3 差异） | 离线 `PDM#01–08` 通过；待 FNOS 运行清单并裁决 3 差异文件 | 未改动 FNOS 加载插件 | `N/A`（未部署） | `BLOCKED`（待现场裁决与源码归档） |
 | Phase 3（`C-TICKET-001` 脱敏取证） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |

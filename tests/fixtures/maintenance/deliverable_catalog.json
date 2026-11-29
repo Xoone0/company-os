@@ -1,0 +1,13 @@
+{
+  "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "_contract_id": "C-DELIVERABLE-001",
+  "_contract_version": "v0.1-candidate",
+  "_note": "Synthetic stage-to-deliverable requirements. Real workflow-service requirements are UNKNOWN.",
+  "requirements": {
+    "planned": ["kickoff_plan"],
+    "in_construction": ["construction_log", "material_checklist"],
+    "pending_acceptance": ["acceptance_request", "test_report"],
+    "accepted": ["acceptance_certificate", "handover_archive_index"],
+    "on_hold": []
+  }
+}

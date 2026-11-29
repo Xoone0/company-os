@@ -90,7 +90,7 @@ class RepoGuardrailTests(unittest.TestCase):
         yaml_path = ROOT / "CONTRACT_REFERENCES.yaml"
         entries = _parse_contract_references(yaml_path.read_text(encoding="utf-8"))
         by_id = {e["contract_id"]: e for e in entries if "contract_id" in e}
-        for cid in ("C-TICKET-001", "C-HANDOVER-001", "C-DELIVERY-001"):
+        for cid in ("C-TICKET-001", "C-HANDOVER-001", "C-DELIVERY-001", "C-DELIVERABLE-001"):
             self.assertIn(cid, by_id)
             entry = by_id[cid]
             self.assertEqual(entry.get("repository"), "company-os")
