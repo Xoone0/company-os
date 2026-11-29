@@ -304,6 +304,27 @@ class SyntheticWorkflowBackend:
         self._fail_project_get = fail_project_get
         self._fail_deliverables = fail_deliverables
         self._fail_add = fail_add
+        self._next_id_seq = 1
+        self._allocated_ids: set[str] = set()
+        self._record_existing_ids_locked()
+
+    def _record_existing_ids_locked(self) -> None:
+        for items in self._deliverables.values():
+            for item in items:
+                if isinstance(item, Mapping):
+                    for key in ("deliverable_id", "id"):
+                        val = item.get(key)
+                        if isinstance(val, str) and val:
+                            self._allocated_ids.add(val)
+
+    def _allocate_deliverable_id_locked(self) -> str:
+        self._record_existing_ids_locked()
+        while True:
+            candidate = f"WFD-SYN-{self._next_id_seq:06d}"
+            self._next_id_seq += 1
+            if candidate not in self._allocated_ids:
+                self._allocated_ids.add(candidate)
+                return candidate
 
     @property
     def write_calls(self) -> tuple[Mapping[str, str], ...]:
@@ -479,9 +500,22 @@ class SyntheticWorkflowBackend:
                         "outcome": "DELIVERABLE_ALREADY_READY_CONFLICT",
                         "error": "existing ready deliverable path conflict",
                     }
-                cand_id = item.get("deliverable_id") if isinstance(item.get("deliverable_id"), str) else item.get("id")
-                if duplicate_id is None and isinstance(cand_id, str) and cand_id.strip() and not _CTRL_CHAR_RE.search(cand_id):
-                    duplicate_id = cand_id
+                item_id = _extract_valid_deliverable_id(item)
+                if item_id is None:
+                    return {
+                        "ok": False,
+                        "committed": False,
+                        "outcome": "BACKEND_READ_ERROR",
+                        "error": "existing ready deliverable missing or invalid identifier",
+                    }
+                if duplicate_id is not None and duplicate_id != item_id:
+                    return {
+                        "ok": False,
+                        "committed": False,
+                        "outcome": "BACKEND_READ_ERROR",
+                        "error": "conflicting duplicate ready deliverable identifiers",
+                    }
+                duplicate_id = item_id
 
             if matching:
                 if status != FIXED_STATUS:
@@ -491,13 +525,7 @@ class SyntheticWorkflowBackend:
                         "outcome": "DELIVERABLE_ALREADY_READY_CONFLICT",
                         "error": "existing ready deliverable conflicts with non-ready write",
                     }
-                if duplicate_id is None:
-                    return {
-                        "ok": False,
-                        "committed": False,
-                        "outcome": "BACKEND_READ_ERROR",
-                        "error": "existing ready deliverable missing identifier",
-                    }
+                assert duplicate_id is not None
                 return {
                     "ok": True,
                     "outcome": DECISION_DUPLICATE,
@@ -506,7 +534,7 @@ class SyntheticWorkflowBackend:
                 }
 
             record = dict(args)
-            record_id = f"WFD-SYN-{len(self._write_calls) + 1:06d}"
+            record_id = self._allocate_deliverable_id_locked()
             self._write_calls.append(dict(args))
             stored = dict(record, deliverable_id=record_id)
             self._deliverables.setdefault(project_id, []).append(stored)
@@ -690,6 +718,34 @@ def _note_issue(note: Any) -> str | None:
         return "INVALID_NOTE"
     if _EMAIL_RE.search(note) or _URL_RE.search(note) or _LONG_DIGIT_RUN_RE.search(note):
         return "NOTE_CONTAINS_CONTACT_OR_URL"
+    return None
+
+
+def _is_valid_deliverable_id(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value.strip())
+        and value == value.strip()
+        and not _CTRL_CHAR_RE.search(value)
+    )
+
+
+def _extract_valid_deliverable_id(item: Mapping[str, Any]) -> str | None:
+    """Extract and validate a deliverable identifier consistently across read and atomic backend paths."""
+    has_did = "deliverable_id" in item
+    has_id = "id" in item
+    if has_did:
+        did = item.get("deliverable_id")
+        if not _is_valid_deliverable_id(did):
+            return None
+        if has_id:
+            alt_id = item.get("id")
+            if not _is_valid_deliverable_id(alt_id) or alt_id != did:
+                return None
+        return did
+    if has_id:
+        alt_id = item.get("id")
+        return alt_id if _is_valid_deliverable_id(alt_id) else None
     return None
 
 
@@ -1043,12 +1099,16 @@ class WorkflowReadyEntryPoint:
             norm_existing_path = raw_existing_path if raw_existing_path != "" else None
             if norm_existing_path != valid_path:
                 return self._finish(DECISION_REJECTED, ("DELIVERABLE_ALREADY_READY_CONFLICT",), safe, None)
+            item_id = _extract_valid_deliverable_id(item)
+            if item_id is None:
+                return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+            if duplicate_id is not None and duplicate_id != item_id:
+                return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+            duplicate_id = item_id
             has_matching_ready = True
-            cand_id = item.get("deliverable_id") if isinstance(item.get("deliverable_id"), str) else item.get("id")
-            if duplicate_id is None and isinstance(cand_id, str) and cand_id.strip() and not _CTRL_CHAR_RE.search(cand_id):
-                duplicate_id = cand_id
 
         if has_matching_ready:
+            assert duplicate_id is not None
             return self._finish(DECISION_DUPLICATE, (), safe, duplicate_id)
 
         # 6. Downstream atomic write via wf_deliverable_add with server-fixed status='ready' and injected identity.
@@ -1073,7 +1133,9 @@ class WorkflowReadyEntryPoint:
         if not isinstance(write_resp, Mapping):
             return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)
 
+        has_outcome = "outcome" in write_resp
         outcome = write_resp.get("outcome")
+        has_committed = "committed" in write_resp
         committed = write_resp.get("committed")
 
         # Only explicit pre-commit refusal (`ok is False` AND `committed is False`) maps to REJECTED.
@@ -1082,10 +1144,11 @@ class WorkflowReadyEntryPoint:
                 return self._finish(DECISION_REJECTED, (outcome,), safe, None)
             return self._finish(DECISION_REJECTED, ("BACKEND_WRITE_ERROR",), safe, None)
 
-        if committed is False and write_resp.get("ok") is True:
+        if _is_error_envelope(write_resp) or write_resp.get("ok") is not True:
             return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)
 
-        if _is_error_envelope(write_resp) or write_resp.get("ok") is not True:
+        # If `committed` appears on an `ok=True` receipt, it MUST be strict boolean True.
+        if has_committed and committed is not True:
             return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)
 
         if (
@@ -1096,13 +1159,23 @@ class WorkflowReadyEntryPoint:
         ):
             return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)
 
+        if "path" in write_resp:
+            raw_resp_path = write_resp.get("path")
+            if raw_resp_path is not None and not isinstance(raw_resp_path, str):
+                return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)
+            norm_resp_path = raw_resp_path if raw_resp_path not in (None, "") else None
+            if norm_resp_path != valid_path:
+                return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)
+
         deliverable_id = write_resp.get("deliverable_id")
-        if not isinstance(deliverable_id, str) or not deliverable_id.strip() or _CTRL_CHAR_RE.search(deliverable_id):
+        if not _is_valid_deliverable_id(deliverable_id):
             return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)
 
+        if not has_outcome:
+            return self._finish(DECISION_ACCEPTED, (), safe, deliverable_id)
         if outcome == DECISION_DUPLICATE:
             return self._finish(DECISION_DUPLICATE, (), safe, deliverable_id)
-        if outcome is None or outcome == DECISION_ACCEPTED:
+        if outcome == DECISION_ACCEPTED:
             return self._finish(DECISION_ACCEPTED, (), safe, deliverable_id)
 
         return self._finish(DECISION_MANUAL_REVIEW, ("BACKEND_WRITE_UNCERTAIN",), safe, None)

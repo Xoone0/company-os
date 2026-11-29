@@ -1,4 +1,4 @@
-"""Synthetic regression suite for Track 1A candidate ready-only Workflow MCP entry point (WRE#01–27)."""
+"""Synthetic regression suite for Track 1A candidate ready-only Workflow MCP entry point (WRE#01–30)."""
 from __future__ import annotations
 
 import copy
@@ -1055,6 +1055,285 @@ class WorkflowReadyEntryTests(unittest.TestCase):
         extra_ev = replace(log[2], seq=3, prev_hash=log[2].event_hash)
         extra_ev = replace(extra_ev, event_hash=_event_digest(_hashable_fields(extra_ev)))
         self.assertFalse(verify_workflow_audit_chain(list(log) + [extra_ev], expected_anchor=trusted_anchor))
+
+    def test_wre28_malformed_or_contradictory_write_receipts_return_manual_review(self):
+        # 1. Invalid `committed` types, explicit `outcome: None`, padded ID, or path mismatches -> MANUAL_REVIEW + audit.
+        req_with_path = {
+            "project_id": "PRJ-WF-001",
+            "name": "construction_log",
+            "path": "synthetic://d3/PRJ-WF-001/v1.pdf",
+        }
+        bad_receipts_with_path = (
+            {"ok": True, "committed": False, "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "committed": None, "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "committed": "true", "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "committed": "false", "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "committed": 1, "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "committed": 0, "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "committed": [], "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "outcome": None, "deliverable_id": "WFD-1", "status": "ready"},
+            {"ok": True, "deliverable_id": " WFD-1 ", "status": "ready"},
+            {"ok": True, "deliverable_id": "WFD-1", "status": "ready", "path": "synthetic://d3/PRJ-WF-001/v2.pdf"},
+            {"ok": True, "deliverable_id": "WFD-1", "status": "ready", "path": None},
+            {"ok": True, "deliverable_id": "WFD-1", "status": "ready", "path": ""},
+            {"ok": True, "deliverable_id": "WFD-1", "status": "ready", "path": 123},
+            {"ok": True, "deliverable_id": "WFD-1", "status": "ready", "path": "synthetic://d3/PRJ-WF-001/v1.pdf\n"},
+        )
+        for idx, receipt in enumerate(bad_receipts_with_path):
+            with self.subTest(case="with_path_bad", idx=idx, receipt=receipt):
+                class CustomReceiptBackend(SyntheticWorkflowBackend):
+                    def __init__(self, *args, _receipt=receipt, **kwargs):
+                        super().__init__(*args, **kwargs)
+                        self._receipt = _receipt
+                        self.add_attempts = 0
+
+                    def wf_deliverable_add(self, args):
+                        self.add_attempts += 1
+                        return dict(self._receipt)
+
+                b = CustomReceiptBackend({"PRJ-WF-001": {"project_id": "PRJ-WF-001", "stage": "executing"}})
+                e = WorkflowReadyEntryPoint(b, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+                r = e.register_ready(req_with_path, caller=caller())
+                self.assertEqual(r.decision, DECISION_MANUAL_REVIEW)
+                self.assertEqual(r.reasons, ("BACKEND_WRITE_UNCERTAIN",))
+                self.assertIsNone(r.deliverable_id)
+                self.assertIsNone(r.status)
+                self.assertEqual(b.add_attempts, 1)
+                log, anchor = e.audit_snapshot()
+                self.assertEqual(len(log), 1)
+                self.assertEqual(log[0].decision, DECISION_MANUAL_REVIEW)
+                self.assertTrue(verify_workflow_audit_chain(log, expected_anchor=anchor))
+
+        # 2. Request omitting `path` rejects echoed non-empty or non-string `path`, but accepts omitted/None/"".
+        req_no_path = {"project_id": "PRJ-WF-001", "name": "construction_log"}
+        for idx, bad_path in enumerate(("synthetic://d3/PRJ-WF-001/injected.pdf", "   ", 123, False)):
+            with self.subTest(case="no_path_bad_echo", idx=idx, bad_path=bad_path):
+                class EchoPathBackend(SyntheticWorkflowBackend):
+                    def wf_deliverable_add(self, args, _p=bad_path):
+                        return {"ok": True, "deliverable_id": "WFD-1", "status": "ready", "path": _p}
+
+                b = EchoPathBackend({"PRJ-WF-001": {"project_id": "PRJ-WF-001", "stage": "executing"}})
+                e = WorkflowReadyEntryPoint(b, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+                r = e.register_ready(req_no_path, caller=caller())
+                self.assertEqual(r.decision, DECISION_MANUAL_REVIEW)
+                self.assertEqual(r.reasons, ("BACKEND_WRITE_UNCERTAIN",))
+                log, anchor = e.audit_snapshot()
+                self.assertTrue(verify_workflow_audit_chain(log, expected_anchor=anchor))
+
+        # 3. Valid strict receipts: committed=True + matching path echo, and omitted outcome.
+        for idx, (req, good_receipt) in enumerate((
+            (
+                req_with_path,
+                {
+                    "ok": True,
+                    "committed": True,
+                    "outcome": DECISION_ACCEPTED,
+                    "deliverable_id": "WFD-OK-1",
+                    "status": "ready",
+                    "path": "synthetic://d3/PRJ-WF-001/v1.pdf",
+                },
+            ),
+            (
+                req_no_path,
+                {"ok": True, "committed": True, "deliverable_id": "WFD-OK-2", "status": "ready", "path": None},
+            ),
+            (
+                req_no_path,
+                {"ok": True, "deliverable_id": "WFD-OK-3", "status": "ready", "path": ""},
+            ),
+        )):
+            with self.subTest(case="valid_receipt", idx=idx):
+                class GoodReceiptBackend(SyntheticWorkflowBackend):
+                    def wf_deliverable_add(self, args, _r=good_receipt):
+                        return dict(_r)
+
+                b = GoodReceiptBackend({"PRJ-WF-001": {"project_id": "PRJ-WF-001", "stage": "executing"}})
+                e = WorkflowReadyEntryPoint(b, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+                r = e.register_ready(req, caller=caller())
+                self.assertEqual(r.decision, DECISION_ACCEPTED)
+                self.assertEqual(r.deliverable_id, good_receipt["deliverable_id"])
+                self.assertEqual(r.status, FIXED_STATUS)
+
+    def test_wre29_missing_or_corrupt_ready_deliverable_id_fails_closed_consistently_on_both_paths(self):
+        base_item = {"project_id": "PRJ-WF-001", "stage": "executing", "name": "construction_log", "status": "ready"}
+        invalid_item_sets = (
+            [dict(base_item)],
+            [dict(base_item, deliverable_id=None, id="WFD-1")],
+            [dict(base_item, deliverable_id="")],
+            [dict(base_item, deliverable_id="   ")],
+            [dict(base_item, deliverable_id=" WFD-1 ")],
+            [dict(base_item, deliverable_id="WFD-1\n")],
+            [dict(base_item, deliverable_id=123)],
+            [dict(base_item, id="WFD-1\t")],
+            [dict(base_item, deliverable_id="WFD-1", id="WFD-2")],
+            [dict(base_item, deliverable_id="WFD-1"), dict(base_item, deliverable_id="WFD-2")],
+        )
+
+        for idx, items in enumerate(invalid_item_sets):
+            # Path A: read-only pre-check (`wf_deliverables`) hits ready record with invalid/missing ID -> REJECTED, 0 writes.
+            with self.subTest(path="readonly_precheck", idx=idx, items=items):
+                b = make_backend(deliverables={"PRJ-WF-001": copy.deepcopy(items)})
+                e = WorkflowReadyEntryPoint(b, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+                r = e.register_ready({"project_id": "PRJ-WF-001", "name": "construction_log"}, caller=caller())
+                self.assertEqual(r.decision, DECISION_REJECTED)
+                self.assertEqual(r.reasons, ("BACKEND_READ_ERROR",))
+                self.assertIsNone(r.deliverable_id)
+                self.assertIsNone(r.status)
+                self.assertEqual(len(b.write_calls), 0)
+                log, anchor = e.audit_snapshot()
+                self.assertEqual(len(log), 1)
+                self.assertTrue(verify_workflow_audit_chain(log, expected_anchor=anchor))
+
+            # Path B: atomic backend path (simulating concurrent race bypassing pre-read) -> same BACKEND_READ_ERROR, 0 writes.
+            with self.subTest(path="atomic_backend", idx=idx, items=items):
+                class StaleReadRaceBackend(SyntheticWorkflowBackend):
+                    def wf_deliverables(self, project_id: str, stage: str | None = None):
+                        return {"project_id": project_id, "items": []}
+
+                rb = StaleReadRaceBackend(
+                    {"PRJ-WF-001": {"project_id": "PRJ-WF-001", "stage": "executing"}},
+                    deliverables={"PRJ-WF-001": copy.deepcopy(items)},
+                )
+                re_entry = WorkflowReadyEntryPoint(rb, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+                rr = re_entry.register_ready({"project_id": "PRJ-WF-001", "name": "construction_log"}, caller=caller())
+                self.assertEqual(rr.decision, DECISION_REJECTED)
+                self.assertEqual(rr.reasons, ("BACKEND_READ_ERROR",))
+                self.assertIsNone(rr.deliverable_id)
+                self.assertIsNone(rr.status)
+                self.assertEqual(len(rb.write_calls), 0)
+                log, anchor = re_entry.audit_snapshot()
+                self.assertTrue(verify_workflow_audit_chain(log, expected_anchor=anchor))
+
+        # Valid `id`-only and consistent `(deliverable_id, id)` return DUPLICATE with exact ID on BOTH paths.
+        for valid_item, expected_id in (
+            (dict(base_item, id="WFD-ALT-01"), "WFD-ALT-01"),
+            (dict(base_item, deliverable_id="WFD-BOTH-01", id="WFD-BOTH-01"), "WFD-BOTH-01"),
+        ):
+            with self.subTest(case="valid_both_paths", expected_id=expected_id):
+                b1 = make_backend(deliverables={"PRJ-WF-001": [dict(valid_item)]})
+                e1 = WorkflowReadyEntryPoint(b1, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+                r1 = e1.register_ready({"project_id": "PRJ-WF-001", "name": "construction_log"}, caller=caller())
+                self.assertEqual(r1.decision, DECISION_DUPLICATE)
+                self.assertEqual(r1.deliverable_id, expected_id)
+                self.assertEqual(len(b1.write_calls), 0)
+
+                class RaceValidBackend(SyntheticWorkflowBackend):
+                    def wf_deliverables(self, project_id: str, stage: str | None = None):
+                        return {"project_id": project_id, "items": []}
+
+                b2 = RaceValidBackend(
+                    {"PRJ-WF-001": {"project_id": "PRJ-WF-001", "stage": "executing"}},
+                    deliverables={"PRJ-WF-001": [dict(valid_item)]},
+                )
+                e2 = WorkflowReadyEntryPoint(b2, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+                r2 = e2.register_ready({"project_id": "PRJ-WF-001", "name": "construction_log"}, caller=caller())
+                self.assertEqual(r2.decision, DECISION_DUPLICATE)
+                self.assertEqual(r2.deliverable_id, expected_id)
+                self.assertEqual(len(b2.write_calls), 0)
+
+    def test_wre30_synthetic_backend_avoids_seeded_id_collisions_and_reconciles_distinct_deliverables(self):
+        seeded_deliverables = {
+            "PRJ-WF-001": [
+                {
+                    "deliverable_id": "WFD-SYN-000001",
+                    "project_id": "PRJ-WF-001",
+                    "stage": "executing",
+                    "name": "construction_log",
+                    "status": "ready",
+                    "path": "synthetic://d3/PRJ-WF-001/log.pdf",
+                },
+            ],
+            "PRJ-WF-002": [
+                {
+                    "id": "WFD-SYN-000002",
+                    "project_id": "PRJ-WF-002",
+                    "stage": "acceptance",
+                    "name": "test_report",
+                    "status": "ready",
+                    "path": "synthetic://d3/PRJ-WF-002/test.pdf",
+                },
+            ],
+        }
+        backend = make_backend(deliverables=seeded_deliverables)
+        entry = WorkflowReadyEntryPoint(backend, self.catalog, as_of=AS_OF, role_policy=candidate_policy())
+
+        # Registering a new deliverable on PRJ-WF-001 must skip pre-seeded WFD-SYN-000001 and WFD-SYN-000002.
+        res_mat = entry.register_ready(
+            {
+                "project_id": "PRJ-WF-001",
+                "name": "material_checklist",
+                "path": "synthetic://d3/PRJ-WF-001/mat.pdf",
+            },
+            caller=caller(role="project"),
+        )
+        self.assertEqual(res_mat.decision, DECISION_ACCEPTED)
+        self.assertEqual(res_mat.deliverable_id, "WFD-SYN-000003")
+
+        # Registering a new deliverable on PRJ-WF-002 gets the next unused ID WFD-SYN-000004.
+        res_acc = entry.register_ready(
+            {
+                "project_id": "PRJ-WF-002",
+                "name": "acceptance_certificate",
+                "path": "synthetic://d3/PRJ-WF-002/acc.pdf",
+            },
+            caller=caller(role="project"),
+        )
+        self.assertEqual(res_acc.decision, DECISION_ACCEPTED)
+        self.assertEqual(res_acc.deliverable_id, "WFD-SYN-000004")
+
+        # Even if a later record with WFD-SYN-000005 is injected directly into backend state, next allocation skips it.
+        with backend._lock:
+            backend._projects["PRJ-WF-003"] = {"project_id": "PRJ-WF-003", "stage": "executing"}
+            backend._deliverables.setdefault("PRJ-WF-003", []).append({
+                "deliverable_id": "WFD-SYN-000005",
+                "project_id": "PRJ-WF-003",
+                "stage": "executing",
+                "name": "construction_log",
+                "status": "ready",
+            })
+        res_p3 = entry.register_ready(
+            {"project_id": "PRJ-WF-003", "name": "material_checklist"},
+            caller=caller(role="project"),
+        )
+        self.assertEqual(res_p3.decision, DECISION_ACCEPTED)
+        self.assertEqual(res_p3.deliverable_id, "WFD-SYN-000006")
+
+        # Reconcile distinct deliverables via replay and wf_deliverables: every deliverable keeps its own unique ID.
+        dup_log = entry.register_ready(
+            {
+                "project_id": "PRJ-WF-001",
+                "name": "construction_log",
+                "path": "synthetic://d3/PRJ-WF-001/log.pdf",
+            },
+            caller=caller(role="project"),
+        )
+        dup_mat = entry.register_ready(
+            {
+                "project_id": "PRJ-WF-001",
+                "name": "material_checklist",
+                "path": "synthetic://d3/PRJ-WF-001/mat.pdf",
+            },
+            caller=caller(role="project"),
+        )
+        self.assertEqual(dup_log.decision, DECISION_DUPLICATE)
+        self.assertEqual(dup_log.deliverable_id, "WFD-SYN-000001")
+        self.assertEqual(dup_mat.decision, DECISION_DUPLICATE)
+        self.assertEqual(dup_mat.deliverable_id, "WFD-SYN-000003")
+        self.assertNotEqual(dup_log.deliverable_id, dup_mat.deliverable_id)
+
+        p1_items = backend.wf_deliverables("PRJ-WF-001", stage="executing")["items"]
+        p2_items = backend.wf_deliverables("PRJ-WF-002", stage="acceptance")["items"]
+        p3_items = backend.wf_deliverables("PRJ-WF-003", stage="executing")["items"]
+        p1_by_name = {i["name"]: i.get("deliverable_id") or i.get("id") for i in p1_items}
+        p2_by_name = {i["name"]: i.get("deliverable_id") or i.get("id") for i in p2_items}
+        p3_by_name = {i["name"]: i.get("deliverable_id") or i.get("id") for i in p3_items}
+        self.assertEqual(p1_by_name, {"construction_log": "WFD-SYN-000001", "material_checklist": "WFD-SYN-000003"})
+        self.assertEqual(p2_by_name, {"test_report": "WFD-SYN-000002", "acceptance_certificate": "WFD-SYN-000004"})
+        self.assertEqual(p3_by_name, {"construction_log": "WFD-SYN-000005", "material_checklist": "WFD-SYN-000006"})
+        all_ids = list(p1_by_name.values()) + list(p2_by_name.values()) + list(p3_by_name.values())
+        self.assertEqual(len(all_ids), len(set(all_ids)))
+        log, anchor = entry.audit_snapshot()
+        self.assertTrue(verify_workflow_audit_chain(log, expected_anchor=anchor))
 
 
 if __name__ == "__main__":

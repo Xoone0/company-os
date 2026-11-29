@@ -5,7 +5,7 @@
 - 域边界：仅限 `COMPANY` 业务域（`D3 项目交付域` / `D4 技术服务域` 工作流交付物登记，对应 [FNOS 整改规划](../docs/FNOS_REMEDIATION_PLAN.md) Track 1A）
 - 候选实现：
   - 领域核心：[`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py) · 回归 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)（`DR#01–25`）
-  - Workflow MCP 候选 ready-only 入口：[`workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/workflow_ready_entry.py)（`wf_deliverable_register_ready`）· 回归 [`test_workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_workflow_ready_entry.py)（`WRE#01–27`）
+  - Workflow MCP 候选 ready-only 入口：[`workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/workflow_ready_entry.py)（`wf_deliverable_register_ready`）· 回归 [`test_workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_workflow_ready_entry.py)（`WRE#01–30`）
 - **现场工具安全核验结论**：现网 Workflow MCP 既有工具 `wf_deliverable_add` 全部入参为 `string`，必填 `project_id`/`name`/`role`，可选 `path`/`note`/`status`/`stage`/`actor`，**同时接受 `status=ready` 与 `status=waived`**，且 `role` 与 `actor` 均为旧工具的客户端输入（当前仅确认服务级 Bearer，后端如何绑定实际用户/角色尚未核实）。**白名单校验始终永久排除混合写工具 `wf_deliverable_add`（即使未来 `DEC-03` 落定也仅开放独立豁免入口，永不放行 `wf_deliverable_add`）**。Track 1A 须提供独立 ready-only 入口（候选名 `wf_deliverable_register_ready`），由服务端注入已验证调用者上下文（缺失或仅服务级 Bearer 时拒收）并固定 `status="ready"`。
 - 生产核验状态：`PENDING`（`CONTRACT_REFERENCES.yaml` 中 `enabled: false`；Workflow MCP 工具签名、10 阶段顺序与 4 角色词表已在现场核实，后端用户/角色绑定、各阶段必交物目录、真实服务挂接与 `DEC-06` 角色矩阵仍待验证）
 
