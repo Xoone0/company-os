@@ -1,0 +1,20 @@
+{
+  "_fixture_marker": "COMPANY_OS_SYNTHETIC_ONLY_V0",
+  "_contract_id": "C-DELIVERABLE-001",
+  "_contract_version": "v0.1-candidate",
+  "_stage_vocabulary_status": "VERIFIED_ON_FNOS",
+  "_deliverable_catalog_status": "SYNTHETIC_PLACEHOLDER_UNKNOWN_IN_LIVE",
+  "_note": "Stage names and order match the verified FNOS Workflow MCP sequence. Per-stage deliverable names below are synthetic placeholders only; real required deliverables are still pending confirmation.",
+  "requirements": {
+    "signed": ["signed_contract_summary"],
+    "contract_check": ["contract_review_sheet"],
+    "project_created": ["project_charter"],
+    "handoff": ["sales_to_project_handover"],
+    "planning": ["delivery_plan"],
+    "dispatched": ["dispatch_order"],
+    "executing": ["construction_log", "material_checklist"],
+    "writeback": ["writeback_summary"],
+    "acceptance": ["acceptance_certificate", "test_report"],
+    "closed": []
+  }
+}

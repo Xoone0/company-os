@@ -1,0 +1,782 @@
+"""Track 1A candidate: dedicated ready-only Workflow MCP entry point (`wf_deliverable_register_ready`).
+
+Built directly against the field-verified FNOS Workflow MCP interface (baseline `7d8cbef`):
+- Legacy write tool `wf_deliverable_add`: all string inputs, required `(project_id, name, role)`,
+  optional `(path, note, status, stage, actor)`, `status` in `{"ready", "waived"}`.
+  **MUST remain excluded from Hermes allowlists** because it exposes `status="waived"` before
+  `DEC-03` and accepts client-supplied `role` / `actor` with only service-level Bearer confirmed.
+- Verified read-only tools: `wf_deliverables(project_id, stage?)`, `wf_project_get(project_id)`,
+  `wf_capabilities()`.
+- Verified 10-stage sequence:
+  `signed -> contract_check -> project_created -> handoff -> planning -> dispatched ->
+   executing -> writeback -> acceptance -> closed`.
+- Verified 4-role vocabulary: `sales`, `project`, `technical`, `boss`.
+
+Security & Fail-Closed Guardrails:
+- Offline synthetic only (`ExecutionMode.SYNTHETIC_OFFLINE`); refuses non-synthetic catalogs,
+  non-synthetic backends, `WorkflowRolePolicy(confirmed=True)` (pending `DEC-06`), and any
+  live/service-Bearer-only caller binding (backend user/role binding is still unverified).
+- Dedicated ready-only tool accepts ONLY client strings `(project_id, name)` plus optional
+  `(stage, path, note)`. Rejects explicit `null` on optional fields, rejects client `status`
+  (`status="waived"` -> `WAIVER_PENDING_DEC_03`, others -> `STATUS_SERVER_FIXED`), rejects
+  client `role`/`actor` (`CLIENT_IDENTITY_FIELD_FORBIDDEN`), and rejects `waiver*` keys.
+- Caller identity (`VerifiedCallerContext`) MUST be injected out-of-band by the server auth
+  layer; missing, unverified, or `service_bearer_only` context is rejected and audited.
+- Downstream `wf_deliverable_add` invocation always hard-fixes `status="ready"` and injects
+  server-verified `role`, `actor`, and `stage` (verified against `wf_project_get`).
+- All regex checks use `fullmatch()` to reject trailing newlines; rejected requests audit and
+  exit before touching downstream writes or serialization.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import date
+import hashlib
+import json
+import re
+from types import MappingProxyType
+from typing import Any, Protocol, runtime_checkable
+
+from adapters.crm_adapter import SYNTHETIC_MARKER
+from maintenance_service import ExecutionMode, ExecutionModeError
+
+CONTRACT_ID = "C-DELIVERABLE-001"
+CONTRACT_VERSION = "v0.1-candidate"
+
+# Verified live Workflow MCP tools & guard constants.
+LEGACY_UNSAFE_TOOL_NAME = "wf_deliverable_add"
+CANDIDATE_READY_TOOL_NAME = "wf_deliverable_register_ready"
+READONLY_WORKFLOW_TOOLS = frozenset({"wf_deliverables", "wf_project_get", "wf_capabilities"})
+FIXED_STATUS = "ready"
+
+# Verified FNOS Workflow MCP 10-stage order and 4-role vocabulary.
+WORKFLOW_STAGES: tuple[str, ...] = (
+    "signed",
+    "contract_check",
+    "project_created",
+    "handoff",
+    "planning",
+    "dispatched",
+    "executing",
+    "writeback",
+    "acceptance",
+    "closed",
+)
+WORKFLOW_STAGE_SET = frozenset(WORKFLOW_STAGES)
+WORKFLOW_STAGE_INDEX = MappingProxyType({stage: idx for idx, stage in enumerate(WORKFLOW_STAGES)})
+
+WORKFLOW_ROLES = frozenset({"sales", "project", "technical", "boss"})
+
+# Offline-only synthetic caller auth binding; live user/role binding beyond service Bearer is unverified.
+AUTH_BINDING_SYNTHETIC_VERIFIED = "synthetic_verified_caller"
+AUTH_BINDING_SERVICE_BEARER_ONLY = "service_bearer_only"
+
+DECISION_ACCEPTED = "ACCEPTED"
+DECISION_DUPLICATE = "DUPLICATE"
+DECISION_REJECTED = "REJECTED"
+
+GENESIS_HASH = "0" * 64
+
+REQUIRED_CLIENT_FIELDS = ("project_id", "name")
+OPTIONAL_CLIENT_FIELDS = ("stage", "path", "note")
+ALLOWED_CLIENT_FIELDS = frozenset(REQUIRED_CLIENT_FIELDS + OPTIONAL_CLIENT_FIELDS)
+FORBIDDEN_IDENTITY_FIELDS = frozenset({"role", "actor"})
+
+NOTE_MAX_LEN = 200
+
+# All field patterns are evaluated with fullmatch() so trailing newlines are strictly rejected.
+_PROJECT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{1,63}")
+_DELIVERABLE_NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,63}")
+_ACTOR_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{2,63}")
+_PATH_RE = re.compile(r"synthetic://[a-z][a-z0-9_-]{0,31}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,63}){1,7}")
+_IPV4_RE = re.compile(r"(?:^|[^0-9])\d{1,3}(?:\.\d{1,3}){3}(?:$|[^0-9])")
+_EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+_URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+_LONG_DIGIT_RUN_RE = re.compile(r"\d(?:[\s().-]*\d){6,}")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+REASON_MESSAGES = MappingProxyType({
+    "PAYLOAD_NOT_MAPPING": "工具入参必须是映射对象",
+    "UNVERIFIED_CALLER_CONTEXT": "缺少或无效的服务端已验证调用者上下文（仅服务级 Bearer 不可代表用户/角色）",
+    "WAIVER_PENDING_DEC_03": "豁免待 DEC-03：独立登记入口禁止 status=waived 或任何豁免字段",
+    "STATUS_SERVER_FIXED": "status 由服务端固定为 ready，不接受客户端传入",
+    "CLIENT_IDENTITY_FIELD_FORBIDDEN": "role 与 actor 由服务端已验证上下文注入，禁止客户端传入",
+    "UNKNOWN_FIELD": "存在契约外字段",
+    "MISSING_FIELD": "缺少必填字符串字段（project_id / name）",
+    "INVALID_PROJECT_ID": "project_id 格式无效",
+    "INVALID_DELIVERABLE_NAME": "name 格式无效",
+    "INVALID_STAGE": "stage 不在已核实的 Workflow MCP 阶段词表中",
+    "INVALID_PATH": "path 必须是受控 synthetic:// 引用字符串",
+    "INVALID_NOTE": "note 必须是不超过 200 字的单行字符串",
+    "NOTE_CONTAINS_CONTACT_OR_URL": "note 不得包含邮箱、电话或链接",
+    "UNKNOWN_PROJECT": "wf_project_get 未找到目标项目",
+    "INVALID_PROJECT_STAGE": "wf_project_get 返回的项目阶段无效",
+    "PROJECT_CLOSED": "项目已处于 closed 终态，禁止登记新交付物",
+    "STAGE_MISMATCH": "客户端 stage 与项目当前阶段不一致",
+    "DELIVERABLE_NOT_REQUIRED_FOR_STAGE": "当前阶段必交物目录未要求此交付物（生产目录待确认）",
+    "ROLE_DENIED": "角色策略未授权该登记（生产角色矩阵待 DEC-06）",
+    "DELIVERABLE_ALREADY_READY_CONFLICT": "该阶段同名交付物已为 ready 且 path 冲突，转人工核实",
+    "PRIOR_WAIVER_REQUIRES_REVIEW": "该阶段同名交付物存在既有 waived 记录，须人工核实后再变更",
+    "BACKEND_READ_ERROR": "Workflow MCP 只读查询返回错误或无效结构",
+    "BACKEND_WRITE_ERROR": "Workflow MCP 下游写入返回错误或无效结构",
+})
+
+
+class WorkflowReadyEntryError(ValueError):
+    """Raised on structural misconfiguration of the Track 1A ready-only entry point."""
+
+
+@dataclass(frozen=True)
+class VerifiedCallerContext:
+    """Server-injected caller identity (never constructed from untrusted client tool arguments)."""
+
+    actor_id: str
+    role: str
+    auth_binding: str
+
+
+@dataclass(frozen=True)
+class WorkflowDeliverableCatalog:
+    """Verified 10-stage -> required deliverable names. Live catalog still pending confirmation."""
+
+    requirements: Mapping[str, frozenset[str]]
+    source: str = "synthetic_fixture"
+
+    @classmethod
+    def from_fixture(cls, payload: Any) -> WorkflowDeliverableCatalog:
+        if not isinstance(payload, Mapping):
+            raise WorkflowReadyEntryError("workflow catalog fixture must be a mapping")
+        if "error" in payload or payload.get("status") in ("error", "ERROR", "failed"):
+            raise WorkflowReadyEntryError("workflow catalog fixture error envelope rejected")
+        if payload.get("_fixture_marker") != SYNTHETIC_MARKER:
+            raise WorkflowReadyEntryError("workflow catalog fixture requires synthetic _fixture_marker")
+        raw = payload.get("requirements")
+        if not isinstance(raw, Mapping) or not raw:
+            raise WorkflowReadyEntryError("workflow catalog fixture requires non-empty requirements")
+        reqs: dict[str, frozenset[str]] = {}
+        for stage, names in raw.items():
+            if stage not in WORKFLOW_STAGE_SET:
+                raise WorkflowReadyEntryError(f"catalog stage {stage!r} is not in verified WORKFLOW_STAGES")
+            if not isinstance(names, list) or not all(
+                isinstance(n, str) and _DELIVERABLE_NAME_RE.fullmatch(n) for n in names
+            ):
+                raise WorkflowReadyEntryError(f"catalog stage {stage!r} must list valid deliverable name tokens")
+            if len(set(names)) != len(names):
+                raise WorkflowReadyEntryError(f"catalog stage {stage!r} contains duplicate deliverable names")
+            if stage == "closed" and names:
+                raise WorkflowReadyEntryError("closed terminal stage cannot require deliverables")
+            reqs[stage] = frozenset(names)
+        return cls(requirements=MappingProxyType(reqs))
+
+    def requires(self, stage: str, name: str) -> bool:
+        return name in self.requirements.get(stage, frozenset())
+
+    def known_name(self, name: str) -> bool:
+        return any(name in names for names in self.requirements.values())
+
+
+@dataclass(frozen=True)
+class WorkflowRolePolicy:
+    """Injected role gate over verified WORKFLOW_ROLES. Default is deny-all (`DEC-06`)."""
+
+    grants: Mapping[str, frozenset[tuple[str, str]]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    confirmed: bool = False
+    decision_ref: str = "DEC-06"
+
+    def __post_init__(self) -> None:
+        if type(self.confirmed) is not bool:
+            raise WorkflowReadyEntryError("policy confirmed flag must be a boolean")
+        if not isinstance(self.grants, Mapping):
+            raise WorkflowReadyEntryError("policy grants must be a mapping")
+        for role, pairs in self.grants.items():
+            if role not in WORKFLOW_ROLES:
+                raise WorkflowReadyEntryError(f"policy role {role!r} is not in verified WORKFLOW_ROLES")
+            if not isinstance(pairs, (frozenset, set)):
+                raise WorkflowReadyEntryError(f"policy grants for {role!r} must be a set of (stage, name) pairs")
+            for pair in pairs:
+                if (
+                    not isinstance(pair, tuple)
+                    or len(pair) != 2
+                    or pair[0] not in WORKFLOW_STAGE_SET
+                    or pair[0] == "closed"
+                    or not isinstance(pair[1], str)
+                    or not _DELIVERABLE_NAME_RE.fullmatch(pair[1])
+                ):
+                    raise WorkflowReadyEntryError(f"invalid policy grant pair {pair!r} for {role!r}")
+
+    @classmethod
+    def deny_all(cls) -> WorkflowRolePolicy:
+        return cls()
+
+    @classmethod
+    def synthetic_candidate(
+        cls, grants: Mapping[str, list[tuple[str, str]] | set[tuple[str, str]]]
+    ) -> WorkflowRolePolicy:
+        """Build an explicitly unconfirmed policy for offline tests only."""
+        if not isinstance(grants, Mapping):
+            raise WorkflowReadyEntryError("policy grants must be a mapping")
+        frozen: dict[str, frozenset[tuple[str, str]]] = {}
+        for role, pairs in grants.items():
+            if role not in WORKFLOW_ROLES:
+                raise WorkflowReadyEntryError(f"policy role {role!r} is not in verified WORKFLOW_ROLES")
+            if not isinstance(pairs, (list, set, frozenset, tuple)):
+                raise WorkflowReadyEntryError(f"policy grants for {role!r} must be an iterable of (stage, name) pairs")
+            frozen[role] = frozenset(pairs)
+        return cls(grants=MappingProxyType(frozen), confirmed=False)
+
+    def allows(self, role: str, stage: str, name: str) -> bool:
+        return (stage, name) in self.grants.get(role, frozenset())
+
+
+@runtime_checkable
+class WorkflowBackend(Protocol):
+    """Offline protocol mirroring the verified FNOS Workflow MCP tool primitives."""
+
+    @property
+    def source(self) -> str: ...
+
+    def wf_capabilities(self) -> Mapping[str, Any]: ...
+
+    def wf_project_get(self, project_id: str) -> Mapping[str, Any] | None: ...
+
+    def wf_deliverables(self, project_id: str, stage: str | None = None) -> Mapping[str, Any]: ...
+
+    def wf_deliverable_add(self, args: Mapping[str, str]) -> Mapping[str, Any]: ...
+
+
+class SyntheticWorkflowBackend:
+    """In-memory synthetic Workflow MCP backend for offline Track 1A regression tests."""
+
+    source: str = "synthetic_offline"
+
+    def __init__(
+        self,
+        projects: Mapping[str, Mapping[str, Any]],
+        deliverables: Mapping[str, list[dict[str, str]]] | None = None,
+        *,
+        fail_project_get: bool = False,
+        fail_deliverables: bool = False,
+        fail_add: bool = False,
+    ) -> None:
+        self._projects: dict[str, dict[str, Any]] = {
+            pid: dict(info) for pid, info in projects.items()
+        }
+        self._deliverables: dict[str, list[dict[str, str]]] = {
+            pid: [dict(item) for item in items]
+            for pid, items in (deliverables or {}).items()
+        }
+        self._write_calls: list[dict[str, str]] = []
+        self._fail_project_get = fail_project_get
+        self._fail_deliverables = fail_deliverables
+        self._fail_add = fail_add
+
+    @property
+    def write_calls(self) -> tuple[Mapping[str, str], ...]:
+        return tuple(MappingProxyType(dict(c)) for c in self._write_calls)
+
+    def wf_capabilities(self) -> Mapping[str, Any]:
+        return {
+            "stages": list(WORKFLOW_STAGES),
+            "roles": sorted(WORKFLOW_ROLES),
+            "readonly_tools": sorted(READONLY_WORKFLOW_TOOLS),
+            "ready_register_tool": CANDIDATE_READY_TOOL_NAME,
+            "legacy_excluded_tools": [LEGACY_UNSAFE_TOOL_NAME],
+            "waiver_enabled": False,
+        }
+
+    def wf_project_get(self, project_id: str) -> Mapping[str, Any] | None:
+        if self._fail_project_get:
+            return {"error": "synthetic_backend_read_failure"}
+        proj = self._projects.get(project_id)
+        return dict(proj) if proj is not None else None
+
+    def wf_deliverables(self, project_id: str, stage: str | None = None) -> Mapping[str, Any]:
+        if self._fail_deliverables:
+            return {"error": "synthetic_backend_deliverables_failure"}
+        items = list(self._deliverables.get(project_id, []))
+        if stage is not None:
+            items = [item for item in items if item.get("stage") == stage]
+        return {"project_id": project_id, "items": [dict(i) for i in items]}
+
+    def wf_deliverable_add(self, args: Mapping[str, str]) -> Mapping[str, Any]:
+        if self._fail_add:
+            return {"error": "synthetic_backend_write_failure"}
+        # Mirror live wf_deliverable_add contract: all inputs are strings.
+        if not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
+            return {"error": "all wf_deliverable_add arguments must be strings"}
+        record = dict(args)
+        record_id = f"WFD-SYN-{len(self._write_calls) + 1:06d}"
+        self._write_calls.append(dict(args))
+        stored = dict(record, deliverable_id=record_id)
+        self._deliverables.setdefault(args["project_id"], []).append(stored)
+        return {"ok": True, "deliverable_id": record_id, "status": record["status"]}
+
+
+@dataclass(frozen=True)
+class WorkflowRegistrationResult:
+    decision: str
+    reasons: tuple[str, ...]
+    deliverable_id: str | None
+    project_id: str | None
+    stage: str | None
+    name: str | None
+    status: str | None
+    audit_seq: int
+
+    @property
+    def messages(self) -> tuple[str, ...]:
+        return tuple(REASON_MESSAGES[r] for r in self.reasons)
+
+
+@dataclass(frozen=True)
+class WorkflowAuditEvent:
+    """Desensitized, hash-chained audit event. Never contains note text, path or raw rejected values."""
+
+    seq: int
+    as_of: str
+    contract_id: str
+    tool_name: str
+    decision: str
+    reasons: tuple[str, ...]
+    project_id: str | None
+    stage: str | None
+    deliverable_name: str | None
+    caller_role: str | None
+    caller_actor_id: str | None
+    caller_auth_binding: str | None
+    forced_status: str | None
+    deliverable_id: str | None
+    policy_confirmed: bool
+    prev_hash: str
+    event_hash: str
+
+
+def _event_digest(fields: Mapping[str, Any]) -> str:
+    canonical = json.dumps(fields, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _hashable_fields(event: WorkflowAuditEvent) -> dict[str, Any]:
+    data = asdict(event)
+    data.pop("event_hash")
+    data["reasons"] = list(event.reasons)
+    return data
+
+
+def verify_workflow_audit_chain(events: Sequence[WorkflowAuditEvent]) -> bool:
+    """Return True only if seq numbering, prev_hash links and every event_hash are intact."""
+    prev = GENESIS_HASH
+    for idx, ev in enumerate(events):
+        if not isinstance(ev, WorkflowAuditEvent) or ev.seq != idx or ev.prev_hash != prev:
+            return False
+        if _event_digest(_hashable_fields(ev)) != ev.event_hash:
+            return False
+        prev = ev.event_hash
+    return True
+
+
+def candidate_tool_descriptor() -> dict[str, Any]:
+    """Return the candidate MCP tool schema for the dedicated ready-only registration entry point."""
+    return {
+        "name": CANDIDATE_READY_TOOL_NAME,
+        "description": (
+            "Register a project deliverable with server-fixed status='ready' using server-verified "
+            "caller identity. Does not accept status, role, actor, or waiver fields."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": list(REQUIRED_CLIENT_FIELDS),
+            "properties": {
+                "project_id": {"type": "string", "description": "Target project ID"},
+                "name": {"type": "string", "description": "Required deliverable name token"},
+                "stage": {
+                    "type": "string",
+                    "enum": [s for s in WORKFLOW_STAGES if s != "closed"],
+                    "description": "Optional stage assertion; must match current project stage",
+                },
+                "path": {"type": "string", "description": "Optional controlled artifact reference"},
+                "note": {"type": "string", "description": "Optional short single-line note (no PII/URLs)"},
+            },
+        },
+        "server_enforced": {
+            "fixed_status": FIXED_STATUS,
+            "injected_fields": ["role", "actor", "stage", "status"],
+            "excluded_legacy_tool": LEGACY_UNSAFE_TOOL_NAME,
+        },
+    }
+
+
+_ALLOWLIST_TOOL_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{1,63}")
+
+
+def validate_allowlist_safety(
+    allowlist: Sequence[str],
+    *,
+    dec03_waiver_authorized: bool = False,
+) -> tuple[str, ...]:
+    """Return safety violations for a Hermes Workflow MCP allowlist (empty tuple == safe)."""
+    if isinstance(allowlist, (str, bytes)) or not isinstance(allowlist, Sequence):
+        raise TypeError("allowlist must be a sequence of tool names")
+    violations: list[str] = []
+    for tool in allowlist:
+        if not isinstance(tool, str) or not _ALLOWLIST_TOOL_RE.fullmatch(tool):
+            violations.append("INVALID_TOOL_NAME_IN_ALLOWLIST")
+            continue
+        lower = tool.lower()
+        if not dec03_waiver_authorized and (
+            lower == LEGACY_UNSAFE_TOOL_NAME or "waiv" in lower
+        ):
+            violations.append(f"WAIVER_EXPOSED_BEFORE_DEC_03:{tool}")
+    return tuple(dict.fromkeys(violations))
+
+
+def _is_valid_path(path: str) -> bool:
+    if not _PATH_RE.fullmatch(path) or ".." in path or _IPV4_RE.search(path):
+        return False
+    segments = path[len("synthetic://"):].split("/")
+    return all(seg not in ("", ".", "..") for seg in segments)
+
+
+def _note_issue(note: Any) -> str | None:
+    if not isinstance(note, str) or len(note) > NOTE_MAX_LEN or _CTRL_CHAR_RE.search(note):
+        return "INVALID_NOTE"
+    if _EMAIL_RE.search(note) or _URL_RE.search(note) or _LONG_DIGIT_RUN_RE.search(note):
+        return "NOTE_CONTAINS_CONTACT_OR_URL"
+    return None
+
+
+def _is_error_envelope(doc: Any) -> bool:
+    return isinstance(doc, Mapping) and (
+        "error" in doc or doc.get("status") in ("error", "ERROR", "failed")
+    )
+
+
+class WorkflowReadyEntryPoint:
+    """Dedicated Track 1A ready-only Workflow MCP entry point (synthetic offline candidate)."""
+
+    def __init__(
+        self,
+        backend: WorkflowBackend,
+        catalog: WorkflowDeliverableCatalog,
+        *,
+        as_of: date,
+        role_policy: WorkflowRolePolicy | None = None,
+        mode: ExecutionMode = ExecutionMode.SYNTHETIC_OFFLINE,
+    ) -> None:
+        if not isinstance(mode, ExecutionMode) or mode is not ExecutionMode.SYNTHETIC_OFFLINE:
+            raise ExecutionModeError(
+                f"{CANDIDATE_READY_TOOL_NAME}: mode {mode!r} refused; live Workflow MCP wiring is unauthorized"
+            )
+        if not isinstance(backend, WorkflowBackend) or backend.source != "synthetic_offline":
+            raise ExecutionModeError(
+                f"{CANDIDATE_READY_TOOL_NAME}: SYNTHETIC_OFFLINE requires a synthetic_offline WorkflowBackend"
+            )
+        if not isinstance(catalog, WorkflowDeliverableCatalog):
+            raise TypeError("catalog must be a WorkflowDeliverableCatalog")
+        if catalog.source != "synthetic_fixture":
+            raise ExecutionModeError(
+                f"{CANDIDATE_READY_TOOL_NAME}: SYNTHETIC_OFFLINE refuses catalog source {catalog.source!r}"
+            )
+        if type(as_of) is not date:
+            raise TypeError("as_of must be a datetime.date instance")
+        if role_policy is not None and not isinstance(role_policy, WorkflowRolePolicy):
+            raise TypeError("role_policy must be a WorkflowRolePolicy or None")
+        if role_policy is not None and role_policy.confirmed:
+            raise ExecutionModeError(
+                f"{CANDIDATE_READY_TOOL_NAME}: SYNTHETIC_OFFLINE refuses confirmed WorkflowRolePolicy "
+                f"(production role matrix pending {role_policy.decision_ref})"
+            )
+        self._backend = backend
+        self._catalog = catalog
+        self._as_of = as_of
+        self._policy = role_policy if role_policy is not None else WorkflowRolePolicy.deny_all()
+        self._audit: list[WorkflowAuditEvent] = []
+
+    @property
+    def audit_log(self) -> tuple[WorkflowAuditEvent, ...]:
+        return tuple(self._audit)
+
+    def verify_capabilities(self) -> tuple[str, ...]:
+        """Verify backend wf_capabilities() matches the verified FNOS stages/roles and keeps waivers disabled."""
+        caps = self._backend.wf_capabilities()
+        if _is_error_envelope(caps) or not isinstance(caps, Mapping):
+            return ("CAPABILITIES_READ_ERROR",)
+        issues: list[str] = []
+        raw_stages = caps.get("stages")
+        if not isinstance(raw_stages, list) or tuple(raw_stages) != WORKFLOW_STAGES:
+            issues.append("STAGE_SEQUENCE_MISMATCH")
+        raw_roles = caps.get("roles")
+        if not isinstance(raw_roles, list) or frozenset(raw_roles) != WORKFLOW_ROLES:
+            issues.append("ROLE_VOCABULARY_MISMATCH")
+        if caps.get("waiver_enabled") is not False:
+            issues.append("WAIVER_MUST_BE_DISABLED_BEFORE_DEC_03")
+        raw_ro = caps.get("readonly_tools")
+        if not isinstance(raw_ro, list) or not READONLY_WORKFLOW_TOOLS.issubset(frozenset(raw_ro)):
+            issues.append("MISSING_READONLY_TOOLS")
+        raw_allow = caps.get("allowlisted_tools")
+        if raw_allow is not None and (not isinstance(raw_allow, list) or LEGACY_UNSAFE_TOOL_NAME in raw_allow):
+            issues.append("LEGACY_UNSAFE_TOOL_ALLOWLISTED")
+        return tuple(issues)
+
+    def register_ready(
+        self,
+        arguments: Any,
+        *,
+        caller: VerifiedCallerContext | None = None,
+    ) -> WorkflowRegistrationResult:
+        """Validate, authorize via server-injected caller, and register with server-fixed status='ready'."""
+        safe: dict[str, Any] = {}
+        reasons: list[str] = []
+
+        # 1. Server-injected caller identity gate (never trust service-Bearer-only or client inputs).
+        if (
+            isinstance(caller, VerifiedCallerContext)
+            and isinstance(caller.actor_id, str)
+            and _ACTOR_ID_RE.fullmatch(caller.actor_id)
+            and isinstance(caller.role, str)
+            and caller.role in WORKFLOW_ROLES
+            and caller.auth_binding == AUTH_BINDING_SYNTHETIC_VERIFIED
+        ):
+            safe["caller_actor_id"] = caller.actor_id
+            safe["caller_role"] = caller.role
+            safe["caller_auth_binding"] = caller.auth_binding
+        else:
+            reasons.append("UNVERIFIED_CALLER_CONTEXT")
+
+        if not isinstance(arguments, Mapping):
+            reasons.append("PAYLOAD_NOT_MAPPING")
+            return self._finish(DECISION_REJECTED, tuple(dict.fromkeys(reasons)), safe, None)
+
+        # 2. Strict client schema validation (forbid status, waiver*, role, actor, unknown/non-str keys).
+        keys = list(arguments.keys())
+        if any(isinstance(k, str) and k.lower().startswith("waiver") for k in keys):
+            reasons.append("WAIVER_PENDING_DEC_03")
+        if "status" in arguments:
+            raw_status = arguments.get("status")
+            if isinstance(raw_status, str) and raw_status.strip().lower() == "waived":
+                reasons.append("WAIVER_PENDING_DEC_03")
+            else:
+                reasons.append("STATUS_SERVER_FIXED")
+        if any(k in FORBIDDEN_IDENTITY_FIELDS for k in keys if isinstance(k, str)):
+            reasons.append("CLIENT_IDENTITY_FIELD_FORBIDDEN")
+        if any(
+            not isinstance(k, str)
+            or (
+                k not in ALLOWED_CLIENT_FIELDS
+                and k != "status"
+                and k not in FORBIDDEN_IDENTITY_FIELDS
+                and not k.lower().startswith("waiver")
+            )
+            for k in keys
+        ):
+            reasons.append("UNKNOWN_FIELD")
+
+        # Required string fields.
+        if any(
+            not isinstance(arguments.get(k), str) or not arguments.get(k).strip()
+            for k in REQUIRED_CLIENT_FIELDS
+        ):
+            reasons.append("MISSING_FIELD")
+
+        raw_pid = arguments.get("project_id")
+        valid_pid: str | None = None
+        if isinstance(raw_pid, str) and raw_pid.strip():
+            if _PROJECT_ID_RE.fullmatch(raw_pid):
+                valid_pid = raw_pid
+            else:
+                reasons.append("INVALID_PROJECT_ID")
+
+        raw_name = arguments.get("name")
+        valid_name: str | None = None
+        if isinstance(raw_name, str) and raw_name.strip():
+            if _DELIVERABLE_NAME_RE.fullmatch(raw_name):
+                valid_name = raw_name
+                if self._catalog.known_name(raw_name):
+                    safe["deliverable_name"] = raw_name
+            else:
+                reasons.append("INVALID_DELIVERABLE_NAME")
+
+        # Optional string fields: explicit null is validated and rejected (all Workflow MCP inputs are strings).
+        requested_stage: str | None = None
+        if "stage" in arguments:
+            raw_stage = arguments.get("stage")
+            if isinstance(raw_stage, str) and raw_stage in WORKFLOW_STAGE_SET:
+                requested_stage = raw_stage
+                safe["stage"] = raw_stage
+            else:
+                reasons.append("INVALID_STAGE")
+
+        valid_path: str | None = None
+        if "path" in arguments:
+            raw_path = arguments.get("path")
+            if isinstance(raw_path, str) and _is_valid_path(raw_path):
+                valid_path = raw_path
+            else:
+                reasons.append("INVALID_PATH")
+
+        valid_note: str | None = None
+        if "note" in arguments:
+            raw_note = arguments.get("note")
+            issue = _note_issue(raw_note)
+            if issue:
+                reasons.append(issue)
+            else:
+                valid_note = raw_note
+
+        # Audit and exit early on any structural/caller/schema violation before calling backend.
+        if reasons:
+            return self._finish(DECISION_REJECTED, tuple(dict.fromkeys(reasons)), safe, None)
+
+        assert valid_pid is not None and valid_name is not None
+
+        # 3. Read-only project lookup via wf_project_get.
+        project = self._backend.wf_project_get(valid_pid)
+        if _is_error_envelope(project):
+            return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+        if project is None:
+            return self._finish(DECISION_REJECTED, ("UNKNOWN_PROJECT",), safe, None)
+        if not isinstance(project, Mapping):
+            return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+        if "project_id" in project and project.get("project_id") != valid_pid:
+            return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+
+        safe["project_id"] = valid_pid
+        project_stage = project.get("stage")
+        if not isinstance(project_stage, str) or project_stage not in WORKFLOW_STAGE_SET:
+            return self._finish(DECISION_REJECTED, ("INVALID_PROJECT_STAGE",), safe, None)
+
+        effective_stage = project_stage
+        safe["stage"] = effective_stage
+        if effective_stage == "closed":
+            reasons.append("PROJECT_CLOSED")
+        if requested_stage is not None and requested_stage != effective_stage:
+            reasons.append("STAGE_MISMATCH")
+
+        # 4. Stage deliverable catalog & DEC-06 role gate.
+        if effective_stage != "closed":
+            if not self._catalog.requires(effective_stage, valid_name):
+                reasons.append("DELIVERABLE_NOT_REQUIRED_FOR_STAGE")
+            if not self._policy.allows(safe["caller_role"], effective_stage, valid_name):
+                reasons.append("ROLE_DENIED")
+
+        if reasons:
+            return self._finish(DECISION_REJECTED, tuple(dict.fromkeys(reasons)), safe, None)
+
+        # 5. Read-only idempotency & conflict check via wf_deliverables.
+        existing_resp = self._backend.wf_deliverables(valid_pid, stage=effective_stage)
+        if _is_error_envelope(existing_resp) or not isinstance(existing_resp, Mapping):
+            return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+        if "project_id" in existing_resp and existing_resp.get("project_id") != valid_pid:
+            return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+        existing_items = existing_resp.get("items")
+        if not isinstance(existing_items, list) or not all(isinstance(i, Mapping) for i in existing_items):
+            return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+
+        matching: list[Mapping[str, Any]] = []
+        for item in existing_items:
+            if "project_id" in item and item.get("project_id") != valid_pid:
+                return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+            if "stage" in item and item.get("stage") is not None:
+                item_stage = item.get("stage")
+                if not isinstance(item_stage, str) or item_stage not in WORKFLOW_STAGE_SET:
+                    return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+                stage_matches = item_stage == effective_stage
+            else:
+                stage_matches = True
+            if item.get("name") == valid_name and stage_matches:
+                matching.append(item)
+
+        duplicate_id: str | None = None
+        has_matching_ready = False
+        for item in matching:
+            st = item.get("status")
+            if st not in (FIXED_STATUS, "waived"):
+                return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+            if st == "waived":
+                return self._finish(DECISION_REJECTED, ("PRIOR_WAIVER_REQUIRES_REVIEW",), safe, None)
+            raw_existing_path = item.get("path")
+            if raw_existing_path is not None and not isinstance(raw_existing_path, str):
+                return self._finish(DECISION_REJECTED, ("BACKEND_READ_ERROR",), safe, None)
+            norm_existing_path = raw_existing_path if raw_existing_path != "" else None
+            if norm_existing_path != valid_path:
+                return self._finish(DECISION_REJECTED, ("DELIVERABLE_ALREADY_READY_CONFLICT",), safe, None)
+            has_matching_ready = True
+            cand_id = item.get("deliverable_id") if isinstance(item.get("deliverable_id"), str) else item.get("id")
+            if duplicate_id is None and isinstance(cand_id, str) and cand_id.strip():
+                duplicate_id = cand_id
+
+        if has_matching_ready:
+            return self._finish(DECISION_DUPLICATE, (), safe, duplicate_id)
+
+        # 6. Downstream write via wf_deliverable_add with server-fixed status='ready' and injected identity.
+        downstream_args: dict[str, str] = {
+            "project_id": valid_pid,
+            "name": valid_name,
+            "role": safe["caller_role"],
+            "actor": safe["caller_actor_id"],
+            "status": FIXED_STATUS,
+            "stage": effective_stage,
+        }
+        if valid_path is not None:
+            downstream_args["path"] = valid_path
+        if valid_note is not None:
+            downstream_args["note"] = valid_note
+
+        write_resp = self._backend.wf_deliverable_add(downstream_args)
+        if (
+            _is_error_envelope(write_resp)
+            or not isinstance(write_resp, Mapping)
+            or write_resp.get("ok") is False
+            or write_resp.get("status") != FIXED_STATUS
+        ):
+            return self._finish(DECISION_REJECTED, ("BACKEND_WRITE_ERROR",), safe, None)
+        deliverable_id = write_resp.get("deliverable_id")
+        if not isinstance(deliverable_id, str) or not deliverable_id.strip():
+            return self._finish(DECISION_REJECTED, ("BACKEND_WRITE_ERROR",), safe, None)
+
+        return self._finish(DECISION_ACCEPTED, (), safe, deliverable_id)
+
+    def _finish(
+        self,
+        decision: str,
+        reasons: tuple[str, ...],
+        safe: Mapping[str, Any],
+        deliverable_id: str | None,
+    ) -> WorkflowRegistrationResult:
+        seq = len(self._audit)
+        prev = self._audit[-1].event_hash if self._audit else GENESIS_HASH
+        forced_status = FIXED_STATUS if decision in (DECISION_ACCEPTED, DECISION_DUPLICATE) else None
+        fields_ = {
+            "seq": seq,
+            "as_of": self._as_of.isoformat(),
+            "contract_id": CONTRACT_ID,
+            "tool_name": CANDIDATE_READY_TOOL_NAME,
+            "decision": decision,
+            "reasons": list(reasons),
+            "project_id": safe.get("project_id"),
+            "stage": safe.get("stage"),
+            "deliverable_name": safe.get("deliverable_name"),
+            "caller_role": safe.get("caller_role"),
+            "caller_actor_id": safe.get("caller_actor_id"),
+            "caller_auth_binding": safe.get("caller_auth_binding"),
+            "forced_status": forced_status,
+            "deliverable_id": deliverable_id,
+            "policy_confirmed": self._policy.confirmed,
+            "prev_hash": prev,
+        }
+        event_hash = _event_digest(fields_)
+        self._audit.append(WorkflowAuditEvent(**{**fields_, "reasons": tuple(reasons)}, event_hash=event_hash))
+        return WorkflowRegistrationResult(
+            decision=decision,
+            reasons=reasons,
+            deliverable_id=deliverable_id,
+            project_id=safe.get("project_id"),
+            stage=safe.get("stage"),
+            name=safe.get("deliverable_name"),
+            status=forced_status,
+            audit_seq=seq,
+        )
