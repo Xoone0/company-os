@@ -1,0 +1,12 @@
+name: companyos-integration
+version: 0.1.0
+description: "Company OS unified read/write adapters for OTOBO, CordysCRM, Wiki.js and fnOS storage, with two-phase approvals, RBAC and hash-chained audit. Writes are closed unless COMPANYOS_WRITE_ENABLED=1."
+author: "Company OS integration"
+provides_tools:
+  - companyos_read
+  - companyos_write_request
+  - companyos_write_approve
+  - companyos_write_execute
+  - companyos_status
+  - companyos_audit_verify
+requires_env: []

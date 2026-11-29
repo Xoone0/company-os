@@ -6,7 +6,11 @@
 
 ---
 
-## 1. 源码与加载版本归属核查结论（权威源码仍待裁决）
+## 2026-11-29 归档进度
+
+以现网加载副本作为 Phase 2 回归基线，已提交 [源码与隔离验证记录](../ops/fnos/companyos-integration/README.md) 供独立复核。以下保留归档前的取证和裁决准则。Track 1A 的独立入口可对照 [Workflow MCP 现场接口摘录](WORKFLOW_MCP_INTERFACE.md) 先行做合成验证。
+
+## 1. 源码与加载版本归属核查结论（归档前）
 
 ### 1.1 已核实事实
 
@@ -112,7 +116,7 @@ PR #19 现场复核证实：
 
 | 阻塞编号 | 类别 | 具体阻塞说明 | 解阻塞所需输入（脱敏） |
 |---|---|---|---|
-| **B1** | 权威源码待裁决入仓 | `companyos-integration` v0.1.0 两份本地副本均无 Git 工作树且仓内无源码；3 处差异（`__init__.py`、`companyos/adapters/cordys.py`、`companyos/api.py`）已在现场取证，权威版本仍待正式裁决。 | 依据现场差异取证与第 2.2 节准则完成 3 份文件的权威裁决，经审批后归档至 `ops/fnos/companyos-integration/` 并回填 D1。 |
+| **B1** | 加载副本已归档待独立复核 | 3 处差异已取证，以现网加载副本作为回归基线。 | 独立复核 [源码、来源清单和行为记录](../ops/fnos/companyos-integration/README.md)，再确定受控发布与加载校验流程。 |
 | **B2** | **既有工具混用豁免能力（高危阻塞）** | 现网真实工具 `wf_deliverable_add` 同时接受 `status=ready` 与 `status=waived`，直接加入白名单会绕过 `DEC-03` 开放豁免；且需按已验证调用者身份做角色门禁。 | 在 Workflow MCP 服务端新增独立登记入口（服务端固定 `status="ready"` + 校验已验证调用者身份），源码入仓并通过离线/沙箱回归后再配置白名单。 |
 | **B3** | 各阶段必交物目录待确认 | Workflow MCP 的真实阶段词表已现场核实，但各阶段必交物目录（`stage -> required_deliverable_types`）仍待确认（当前仓内仅使用合成夹具 `deliverable_catalog.json`）。 | 导出或确认脱敏后的真实阶段词表映射及各阶段必交物枚举清单。 |
 | **B4** | 权限决策缺失（`DEC-06`） | 哪些匿名角色（`Project Agent` / `Technical Agent` / `Sales Agent`）可登记哪类交付物、是否允许跨角色代登记尚未获业务方确认（默认全拒绝）。 | 业务方签字确认 `DEC-06` 角色授权矩阵。 |
