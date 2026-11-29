@@ -1,4 +1,4 @@
-"""Synthetic regression suite for the Track 1A deliverable registry (`C-DELIVERABLE-001`, DR#01–23)."""
+"""Synthetic regression suite for the Track 1A deliverable registry (`C-DELIVERABLE-001`, DR#01–25)."""
 from __future__ import annotations
 
 import copy
@@ -570,6 +570,43 @@ class DeliverableRegistryTests(unittest.TestCase):
         res2 = self.reg.register(request(submitted_by_role="Technical Agent"), verified_caller_role="Project Agent")
         self.assertEqual(res2.decision, DECISION_REJECTED)
         self.assertIn("CALLER_ROLE_MISMATCH", res2.reasons)
+
+    def test_dr24_rejected_requests_with_unserializable_or_cyclic_fields_audit_before_exit(self):
+        self.reg.register(request(), verified_caller_role="Project Agent")
+        cyclic: dict = {}
+        cyclic["self"] = cyclic
+        mixed_keys = {1: "a", "b": 2}
+        bad_payloads = (
+            (request(request_id="REQ-SYN-6001", note=mixed_keys), "INVALID_NOTE"),
+            (request(request_id="REQ-SYN-6002", note=cyclic), "INVALID_NOTE"),
+            (request(request_id="REQ-SYN-6003", project_id=mixed_keys), "MISSING_FIELD"),
+            (request(request_id="REQ-SYN-6004", submitted_by_role=cyclic), "UNKNOWN_ROLE"),
+            ({**request(request_id="REQ-SYN-6005"), 99: "non_str_key"}, "UNKNOWN_FIELD"),
+            # Reusing an existing request_id with an unserializable note still audits rejection cleanly.
+            (request(note=mixed_keys), "INVALID_NOTE"),
+        )
+        start_audit = len(self.reg.audit_log)
+        for idx, (payload, expected_reason) in enumerate(bad_payloads, start=1):
+            with self.subTest(case=idx, expected=expected_reason):
+                res = self.reg.register(payload, verified_caller_role="Project Agent")
+                self.assertEqual(res.decision, DECISION_REJECTED)
+                self.assertIn(expected_reason, res.reasons)
+                self.assertEqual(len(self.reg.audit_log), start_audit + idx)
+                self.assertEqual(self.reg.audit_log[-1].decision, DECISION_REJECTED)
+        self.assertEqual(len(self.reg.entries), 1)
+        self.assertTrue(verify_chain(self.reg.audit_log))
+
+    def test_dr25_explicit_null_submitted_by_role_validated_and_rejected(self):
+        res = self.reg.register(
+            request(request_id="REQ-SYN-7001", submitted_by_role=None),
+            verified_caller_role="Project Agent",
+        )
+        self.assertEqual(res.decision, DECISION_REJECTED)
+        self.assertEqual(res.reasons, ("UNKNOWN_ROLE",))
+        self.assertEqual(self.reg.entries, {})
+        self.assertEqual(self.reg.audit_log[-1].decision, DECISION_REJECTED)
+        self.assertEqual(self.reg.audit_log[-1].reasons, ("UNKNOWN_ROLE",))
+        self.assertTrue(verify_chain(self.reg.audit_log))
 
 
 if __name__ == "__main__":

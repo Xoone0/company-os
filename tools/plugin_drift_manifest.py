@@ -104,19 +104,35 @@ def describe_file(path: Path) -> dict[str, Any]:
     return info
 
 
+_DISALLOWED_ANCESTOR_DIRS = frozenset({"__pycache__", ".git", ".hg", ".svn", ".mypy_cache"})
+
+
+def _is_disallowed_root(path: Path) -> bool:
+    return (
+        _has_sensitive_part(path)
+        or path.name in EXCLUDED_DIRS
+        or any(part in _DISALLOWED_ANCESTOR_DIRS for part in path.parts[:-1])
+    )
+
+
 def build_manifest(root: Path) -> dict[str, Any]:
     root = Path(root)
-    if not root.is_dir():
+    try:
+        resolved_root = root.resolve()
+    except (RuntimeError, OSError) as exc:
+        raise ValueError("manifest root could not be resolved safely") from exc
+    if _is_disallowed_root(root) or _is_disallowed_root(resolved_root):
+        raise ValueError("manifest root or its resolved target is a sensitive or excluded directory")
+    if not resolved_root.is_dir():
         raise NotADirectoryError("manifest root must be an existing directory")
-    resolved_root = root.resolve()
     files: dict[str, Any] = {}
     skipped_sensitive: list[str] = []
     skipped_outside: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(resolved_root, followlinks=False):
         kept_dirs: list[str] = []
         for d in sorted(dirnames):
             dpath = Path(dirpath) / d
-            drel_path = dpath.relative_to(root)
+            drel_path = dpath.relative_to(resolved_root)
             drel = drel_path.as_posix()
             if d in EXCLUDED_DIRS:
                 continue
@@ -137,7 +153,7 @@ def build_manifest(root: Path) -> dict[str, Any]:
 
         for name in sorted(filenames):
             full = Path(dirpath) / name
-            rel_path = full.relative_to(root)
+            rel_path = full.relative_to(resolved_root)
             rel = rel_path.as_posix()
             if _has_sensitive_part(rel_path):
                 skipped_sensitive.append(rel)

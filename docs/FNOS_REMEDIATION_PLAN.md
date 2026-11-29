@@ -84,7 +84,7 @@
 
 - **受影响组件**：`Company Hermes` 工作流 MCP 白名单配置、工作流服务交付物登记与豁免 API。
 - **仓内第一批已落地（纯离线候选，未部署 FNOS）**：
-  - 候选契约 [`C-DELIVERABLE-001.md`](../contracts/C-DELIVERABLE-001.md) 与离线参考实现 [`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py)（合成回归 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)，`DR#01–23`）：锁定 `SYNTHETIC_OFFLINE`（拒绝已确认角色策略与非合成目录）、按服务端已验证调用者身份执行默认全拒绝角色门禁（待 `DEC-06`）、服务端固定 `status="ready"`（拒收客户端 `status="waived"` 与 `waiver*` 字段返回 `WAIVER_PENDING_DEC_03`，拒收其他客户端 `status`）、全字段 `fullmatch()` 防换行绕过、幂等与内容去重、受控引用与 SHA-256 校验及防篡改审计链。
+  - 候选契约 [`C-DELIVERABLE-001.md`](../contracts/C-DELIVERABLE-001.md) 与离线参考实现 [`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py)（合成回归 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)，`DR#01–25`）：锁定 `SYNTHETIC_OFFLINE`（拒绝已确认角色策略与非合成目录）、按服务端已验证调用者身份执行默认全拒绝角色门禁（待 `DEC-06`）、服务端固定 `status="ready"`（拒收客户端 `status="waived"` 与 `waiver*` 字段返回 `WAIVER_PENDING_DEC_03`，拒收其他客户端 `status`）、全字段 `fullmatch()` 防换行绕过、幂等与内容去重、受控引用与 SHA-256 校验及防篡改审计链。
   - **2026-11-28 现场确认上线阻塞**：现网既有工具 `wf_deliverable_add` **同时接受 `status=ready` 与 `status=waived`**，直接加入白名单会一并开放豁免能力；因此**严禁直接放行 `wf_deliverable_add`**，默认与技术档案白名单均维持现状。详情见 [Hermes 插件来源收敛与 Track 1A 阻塞报告](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)。
 - **分批变更要点**：
   - **Track 1A-1（独立交付物登记入口，当前被阻塞于 B1–B4）**：在 Workflow MCP 服务端新增独立的交付物登记入口（服务端固定 `status="ready"` + 按已验证调用者身份检查角色），并在确认各阶段必交物目录（真实阶段词表已现场核实）与 `DEC-06` 角色授权矩阵后，仅将该独立工具加入白名单；
@@ -118,7 +118,7 @@
 - **受影响组件**：`companyos-integration` v0.1.0（工作区副本 vs. 已加载插件 3 个差异文件）、`OTOBO MCP` + 事件桥、`Workflow MCP`、`CordysCRM MCP`。
 - **2026-11-28 核查进展（见 [Hermes 插件来源收敛报告](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)）**：
   - Codex 现场脱敏核对与复核已完成 3 处差异取证：两份副本均无 Git 工作树，16 个 `.py` 文件中 13 个字节一致，差异锁定为 `__init__.py`（无函数体 AST 差异）、`companyos/adapters/cordys.py`（`_call`、`_record`、`read`、`write`）与 `companyos/api.py`（`_audit`、`_resource`、`companyos_audit_verify`、`companyos_status`），权威来源仍待正式裁决。
-  - 仓内已提供纯标准库零泄漏对比工具 [`tools/plugin_drift_manifest.py`](../tools/plugin_drift_manifest.py)（`PDM#01–10`，含敏感目录剪枝与敏感/非 `.py` 软链拦截）与逐文件权威裁决准则；当前状态为 `BLOCKED`（待正式裁决并按 `ops/fnos/companyos-integration/` 归档）。
+  - 仓内已提供纯标准库零泄漏对比工具 [`tools/plugin_drift_manifest.py`](../tools/plugin_drift_manifest.py)（`PDM#01–11`，含敏感目录剪枝与敏感/非 `.py` 软链拦截）与逐文件权威裁决准则；当前状态为 `BLOCKED`（待正式裁决并按 `ops/fnos/companyos-integration/` 归档）。
 - **实施顺序**：
   1. **盘点并裁决 3 处本地漂移（优先）**：在授权 FNOS 环境运行 `python3 -B tools/plugin_drift_manifest.py --left <workspace> --right <loaded>`，按 [来源收敛报告](HERMES_PLUGIN_SOURCE_CONVERGENCE.md) 逐文件裁决并对照 `CordysCRMAdapter` / `AG#01–07` / 审计链完整性，收敛至 `ops/fnos/companyos-integration/` 并冻结直接手改绑定挂载目录。
   2. **登记首批来源链账本（回填 [`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) 清单 D1）**：
@@ -159,7 +159,7 @@
 |---|---|---|---|---|---|---|
 | Phase 0B（`cordys_get(kind=customer)` 路由修复） | [源码和合成回归](../ops/fnos/cordys-mcp) | `cordys-mcp` 源码 `84a0c677…` | 客户详情 ID 与列表一致，空白、点段和不存在 ID 返回结构化错误 | 既有鉴权和客户列表通过，工具清单仍为 9 项 | `track0b-84a0c677`，旧源码 `d652167d…` | `VERIFIED`（FNOS 实测） |
 | Phase 0A（技术通知闭环，待 `DEC-01`/`DEC-02`） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
-| Phase 1A（独立交付物登记入口；豁免待 `DEC-03`） | [契约与离线实现](../contracts/C-DELIVERABLE-001.md)（`DR#01–23`） | `PENDING`（`wf_deliverable_add` 混用 `waived`，未放行） | 离线 `DR#01–23` 通过；现场已核实真实阶段词表，待独立入口实现、必交物目录与 `DEC-06` | 默认与技术档案白名单均维持现状 | `N/A`（未部署） | `BLOCKED`（待独立 `ready` 入口/目录/`DEC-06`） |
+| Phase 1A（独立交付物登记入口；豁免待 `DEC-03`） | [契约与离线实现](../contracts/C-DELIVERABLE-001.md)（`DR#01–25`） | `PENDING`（`wf_deliverable_add` 混用 `waived`，未放行） | 离线 `DR#01–25` 通过；现场已核实真实阶段词表，待独立入口实现、必交物目录与 `DEC-06` | 默认与技术档案白名单均维持现状 | `N/A`（未部署） | `BLOCKED`（待独立 `ready` 入口/目录/`DEC-06`） |
 | Phase 1B（旁路只读审计 + 历史豁免） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
-| Phase 2（3 漂移文件收敛 + 清单 D1） | [收敛报告与清单工具](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)（`PDM#01–10`） | `PENDING`（3 差异已取证，权威待裁决） | 离线 `PDM#01–10` 通过；待正式裁决 3 差异文件并归档 | 未改动 FNOS 加载插件 | `N/A`（未部署） | `BLOCKED`（待权威裁决与源码归档） |
+| Phase 2（3 漂移文件收敛 + 清单 D1） | [收敛报告与清单工具](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)（`PDM#01–11`） | `PENDING`（3 差异已取证，权威待裁决） | 离线 `PDM#01–11` 通过；待正式裁决 3 差异文件并归档 | 未改动 FNOS 加载插件 | `N/A`（未部署） | `BLOCKED`（待权威裁决与源码归档） |
 | Phase 3（`C-TICKET-001` 脱敏取证） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |

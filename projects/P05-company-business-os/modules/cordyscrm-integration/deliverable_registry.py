@@ -372,9 +372,12 @@ class DeliverableRegistry:
             else:
                 reasons.append("STATUS_SERVER_FIXED")
         if any(
-            k not in ALLOWED_FIELDS
-            and k != "status"
-            and not (isinstance(k, str) and k.lower().startswith("waiver"))
+            not isinstance(k, str)
+            or (
+                k not in ALLOWED_FIELDS
+                and k != "status"
+                and not k.lower().startswith("waiver")
+            )
             for k in keys
         ):
             reasons.append("UNKNOWN_FIELD")
@@ -389,7 +392,7 @@ class DeliverableRegistry:
         else:
             reasons.append("UNVERIFIED_CALLER_IDENTITY")
 
-        if "submitted_by_role" in payload and payload.get("submitted_by_role") is not None:
+        if "submitted_by_role" in payload:
             claimed_role = payload.get("submitted_by_role")
             if not isinstance(claimed_role, str) or claimed_role not in CANONICAL_ROLES:
                 reasons.append("UNKNOWN_ROLE")
@@ -481,16 +484,16 @@ class DeliverableRegistry:
             and (project.legacy_grandfathered or (linked_handover is not None and linked_handover.legacy_grandfathered))
         )
 
-        canonical = _canonical_request(payload, safe.get("submitted_by_role"))
-        if "request_id" in safe and safe["request_id"] in self._by_request:
-            prior_canonical, prior_entry, _prior_decision = self._by_request[safe["request_id"]]
-            if prior_canonical == canonical and prior_entry is not None and not reasons:
-                return self._finish(DECISION_DUPLICATE, (), safe, prior_entry, (), legacy)
-            if prior_canonical != canonical:
-                reasons.append("REQUEST_ID_CONFLICT")
-
+        # Audit and exit on any validation/authorization failure before canonicalizing payload.
         if reasons:
             return self._finish(DECISION_REJECTED, tuple(dict.fromkeys(reasons)), safe, None, (), legacy)
+
+        canonical = _canonical_request(payload, safe["submitted_by_role"])
+        if safe["request_id"] in self._by_request:
+            prior_canonical, prior_entry, _prior_decision = self._by_request[safe["request_id"]]
+            if prior_canonical == canonical and prior_entry is not None:
+                return self._finish(DECISION_DUPLICATE, (), safe, prior_entry, (), legacy)
+            return self._finish(DECISION_REJECTED, ("REQUEST_ID_CONFLICT",), safe, None, (), legacy)
 
         dedupe = (safe["project_id"], safe["deliverable_type"], safe["artifact_sha256"])
         if dedupe in self._by_dedupe:

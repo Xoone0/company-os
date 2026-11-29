@@ -35,11 +35,11 @@
 
 ## 2. 三份差异文件的逐文件裁决规则（供授权 FNOS 现场复核）
 
-为避免在仓内泄露源码正文、字符串字面量或端点，仓内已提供纯标准库只读清单工具 [`tools/plugin_drift_manifest.py`](../tools/plugin_drift_manifest.py)（合成单测 [`tests/test_plugin_drift_manifest.py`](../tests/test_plugin_drift_manifest.py)，`PDM#01–10`）。
+为避免在仓内泄露源码正文、字符串字面量或端点，仓内已提供纯标准库只读清单工具 [`tools/plugin_drift_manifest.py`](../tools/plugin_drift_manifest.py)（合成单测 [`tests/test_plugin_drift_manifest.py`](../tests/test_plugin_drift_manifest.py)，`PDM#01–11`）。
 
 ### 2.1 在授权 FNOS 采集脱敏结构差异清单
 
-由具有 FNOS 授权只读权限的 Codex 运行（输出仅含相对路径、SHA-256、行数、导入模块名、符号级 AST 哈希与 `<module>` 顶层语句 AST 哈希；**自动剪枝敏感目录、拦截指向敏感目标或非 `.py` 目标的软链，不输出源码正文、字符串字面量与绝对路径**）：
+由具有 FNOS 授权只读权限的 Codex 运行（输出仅含相对路径、SHA-256、行数、导入模块名、符号级 AST 哈希与 `<module>` 顶层语句 AST 哈希；**扫描前校验根目录及其解析目标、自动剪枝敏感目录、拦截指向敏感目标或非 `.py` 目标的软链，不输出源码正文、字符串字面量与绝对路径**）：
 
 ```bash
 python3 -B tools/plugin_drift_manifest.py \
@@ -81,13 +81,13 @@ PR #19 现场复核证实：
 - **候选契约**：[`contracts/C-DELIVERABLE-001.md`](../contracts/C-DELIVERABLE-001.md)（已在 [`CONTRACT_REFERENCES.yaml`](../CONTRACT_REFERENCES.yaml) 登记且强制 `enabled: false`、`evidence_status: PENDING`）。
 - **离线参考实现**：[`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py)
   - 仅接受 `ExecutionMode.SYNTHETIC_OFFLINE`、离线 `DeliveryLedger`、合成 `DeliverableRequirementCatalog`，且拒绝 `RolePolicy(confirmed=True)`（在 `DEC-06` 落定前禁止离线登记器伪造已确认策略）；
-  - `RolePolicy` 默认**全拒绝**（`RolePolicy.deny_all()`），且仅依据服务端已验证的 `verified_caller_role` 鉴权（缺省或伪造 `submitted_by_role` 一律拒收）；
+  - `RolePolicy` 默认**全拒绝**（`RolePolicy.deny_all()`），且仅依据服务端已验证的 `verified_caller_role` 鉴权（缺省或显式 `null`/伪造 `submitted_by_role` 一律拒收）；
   - 登记成功条目由服务端固定 `status="ready"`；客户端传入 `status="waived"` 拒收为 `WAIVER_PENDING_DEC_03`，传入其他任意 `status` 拒收为 `STATUS_SERVER_FIXED`，任何 `waiver*` 字段拒收为 `WAIVER_PENDING_DEC_03`；
   - 所有格式校验（`request_id`、`artifact_ref`、`artifact_sha256`、目录/策略 token）均使用 `fullmatch()` 拒绝尾部换行符 `\n`；
   - 幂等键 `request_id`（同内容同调用者重放 → `DUPLICATE`，异内容或异调用者复用 → `REQUEST_ID_CONFLICT`）+ 内容去重 `(project_id, deliverable_type, artifact_sha256)`；
   - 历史在途项目（含关联历史交接单）允许登记交付物但强制标记 `LEGACY_IN_FLIGHT_FLAGGED` 与 `legacy_in_flight=True`；
-  - 全量操作（含拒收与重复）写入 SHA-256 哈希链审计日志，提供 `verify_chain()` 防篡改校验。
-- **合成夹具与回归**：[`deliverable_catalog.json`](../tests/fixtures/maintenance/deliverable_catalog.json) 与 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)（`DR#01–23`）。
+  - 拒收请求先写脱敏 SHA-256 哈希链审计再退出（含不可序列化/循环引用畸形载荷），提供 `verify_chain()` 防篡改校验。
+- **合成夹具与回归**：[`deliverable_catalog.json`](../tests/fixtures/maintenance/deliverable_catalog.json) 与 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)（`DR#01–25`）。
 
 ### 3.3 建议的 Hermes 工作流 MCP 白名单变更草案（未部署，严禁直放 `wf_deliverable_add`）
 

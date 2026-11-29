@@ -3,7 +3,7 @@
 - 契约编号：`C-DELIVERABLE-001`
 - 版本：`v0.1-candidate`（纯离线候选契约，非生产已核验协议）
 - 域边界：仅限 `COMPANY` 业务域（`D3 项目交付域` / `D4 技术服务域` 工作流交付物登记，对应 [FNOS 整改规划](../docs/FNOS_REMEDIATION_PLAN.md) Track 1A）
-- 候选实现：[`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py) · 合成回归 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)（`DR#01–23`）
+- 候选实现：[`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py) · 合成回归 [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)（`DR#01–25`）
 - **现场工具安全核验结论**：现网 Workflow MCP 既有工具 `wf_deliverable_add` **同时接受 `status=ready` 与 `status=waived`**，**禁止直接加入白名单**（会一并开放豁免能力）。Track 1A 须提供独立登记入口（占位 `PENDING_DEDICATED_READY_ONLY_TOOL_NAME`），由服务端固定 `status="ready"` 并按服务端已验证的调用者身份校验角色。
 - 生产核验状态：`PENDING`（`CONTRACT_REFERENCES.yaml` 中 `enabled: false`；Workflow MCP 真实阶段词表已在现场复核，各阶段必交物目录、独立登记入口实现与角色授权矩阵 `DEC-06` 待确认）
 
@@ -14,14 +14,14 @@
 1. **仅限 `SYNTHETIC_OFFLINE`**：当前未获任何线上写入授权；非 `ExecutionMode.SYNTHETIC_OFFLINE` 模式、非离线 `DeliveryLedger`、非合成 `DeliverableRequirementCatalog` 以及声明 `confirmed=True` 的 `RolePolicy` 一律抛出 `ExecutionModeError` 拒收。
 2. **服务端已验证调用者身份 + 默认全拒绝角色门禁（`DEC-06`）**：
    - 角色门禁仅依据服务端已验证的 `verified_caller_role` 评估，**绝不信任载荷自报角色**；缺失或非规范调用者身份直接拒收（`UNVERIFIED_CALLER_IDENTITY`）。
-   - 若请求载荷附带可选字段 `submitted_by_role`，必须与 `verified_caller_role` 完全一致，否则按伪造拒收（`CALLER_ROLE_MISMATCH`）。
+   - 若请求载荷包含 `submitted_by_role` 键（含显式 `null`），均按已提供的角色字段校验：非规范字符串或 `null` 返回 `UNKNOWN_ROLE`，与 `verified_caller_role` 不一致返回 `CALLER_ROLE_MISMATCH`。
    - `RolePolicy` 默认实例为 `RolePolicy.deny_all()`；`DEC-06` 落定前仅允许在离线测试中显式传入 `confirmed=False` 的合成候选策略。
 3. **服务端固定 `status="ready"`，豁免严格隔离（待 `DEC-03`）**：
    - 登记成功条目由服务端固定写入 `status="ready"`，不接受客户端传入 `status` 字段：传入 `status="waived"`（不区分大小写）一律按 `WAIVER_PENDING_DEC_03` 拒收；传入其他任意 `status`（含 `status="ready"`）按 `STATUS_SERVER_FIXED` 拒收。
    - 任何以 `waiver` 开头的字段（不区分大小写）均直接拒收并返回 `WAIVER_PENDING_DEC_03`。
 4. **完整字符串匹配（`fullmatch`）**：`request_id`、`artifact_ref`、`artifact_sha256` 及目录/策略词表项全部使用完整字符串匹配，严格拒绝尾部换行符 `\n`，防止绕过校验或分裂去重键。
 5. **仅登记引用与摘要，不存放文件内容**：`artifact_ref` 必须采用受控逻辑引用 `synthetic://<namespace>/<path>`（禁止 `http(s)`、`file://`、本地路径、点段 `..`/`.` 与 IPv4 字面量），并强制提供 64 位小写十六进制 `artifact_sha256`。
-6. **脱敏防篡改审计链**：无论 `ACCEPTED`、`DUPLICATE` 或 `REJECTED`，每次调用均追加一条 SHA-256 哈希链审计事件（`AuditEvent`），由 `verify_chain()` 校验序号连续性与链式摘要；审计事件仅记录经校验的受控元数据，**永不写入 `note` 自由文本或原始被拒字段**。
+6. **脱敏防篡改审计链**：无论 `ACCEPTED`、`DUPLICATE` 或 `REJECTED`，每次调用均追加一条 SHA-256 哈希链审计事件（`AuditEvent`），由 `verify_chain()` 校验序号连续性与链式摘要；拒收请求在校验失败后立即落审计并退出（不进入规范化序列化，确保含不可序列化/循环引用字段的畸形请求同样可靠落审计），审计事件仅记录经校验的受控元数据，**永不写入 `note` 自由文本或原始被拒字段**。
 7. **历史在途项目兼容与标识**：属于 `legacy_grandfathered`（项目自身或关联交接单）的历史在途项目可正常登记交付物，但结果附带 `LEGACY_IN_FLIGHT_FLAGGED` 警告并在审计记录中置 `legacy_in_flight=True`；本入口不解除转正式维保前的合同签署门禁。
 
 ---

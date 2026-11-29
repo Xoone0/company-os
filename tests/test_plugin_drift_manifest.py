@@ -232,6 +232,48 @@ class PluginDriftManifestTests(unittest.TestCase):
             self.assertIn(expected, m["skipped_sensitive"])
         self.assertNotIn(SECRET_CANARY, json.dumps(m))
 
+    def test_pdm11_disallowed_root_and_symlink_targets_refused_before_scan(self):
+        write_tree(self.tmp, {
+            "secrets/a.py": f'K = "{SECRET_CANARY}"\n',
+            "secrets/nested/b.py": f'K = "{SECRET_CANARY}"\n',
+            ".env/c.py": f'K = "{SECRET_CANARY}"\n',
+            ".git/hooks/d.py": SAME,
+            ".venv/lib/python3.12/site-packages/companyos/mod.py": SAME,
+        })
+        for bad_root in (
+            self.tmp / "secrets",
+            self.tmp / "secrets" / "nested",
+            self.tmp / ".env",
+            self.tmp / ".git",
+            self.tmp / ".git" / "hooks",
+            self.tmp / ".venv",
+        ):
+            with self.subTest(bad_root=bad_root.name):
+                with self.assertRaises(ValueError):
+                    pdm.build_manifest(bad_root)
+
+        # Legitimate plugin package inside a virtualenv remains scannable.
+        venv_pkg = self.tmp / ".venv" / "lib" / "python3.12" / "site-packages" / "companyos"
+        self.assertEqual(pdm.build_manifest(venv_pkg)["file_count"], 1)
+
+        if hasattr(os, "symlink"):
+            try:
+                link_secret = self.tmp / "harmless_root"
+                link_nested = self.tmp / "harmless_nested"
+                link_named_secret = self.tmp / "secret_alias"
+                link_harmless = self.tmp / "ok_alias"
+                os.symlink(self.tmp / "secrets", link_secret)
+                os.symlink(self.tmp / "secrets" / "nested", link_nested)
+                os.symlink(self.left, link_named_secret)
+                os.symlink(self.left, link_harmless)
+            except OSError:
+                self.skipTest("cannot create symlink")
+            for bad_link in (link_secret, link_nested, link_named_secret):
+                with self.subTest(bad_link=bad_link.name):
+                    with self.assertRaises(ValueError):
+                        pdm.build_manifest(bad_link)
+            self.assertEqual(pdm.build_manifest(link_harmless)["file_count"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()
