@@ -30,6 +30,16 @@ contracts:
     artifact_sha256: PENDING
     evidence_status: PENDING
     enabled: false
+  - contract_id: C-DELIVERABLE-001
+    repository: company-os
+    provider_project: P05  # Track 1A workflow deliverable registration candidate (D3/D4)
+    consumer_project: P05
+    contract_path: contracts/C-DELIVERABLE-001.md
+    version: v0.1-candidate
+    immutable_revision: PENDING
+    artifact_sha256: PENDING
+    evidence_status: PENDING
+    enabled: false
   - contract_id: C-GOV-001
     repository: w-ecosystem
     provider_project: P12

@@ -9,7 +9,7 @@
 [![Offline CI Guardrails](https://github.com/Xoone0/company-os/actions/workflows/offline-ci.yml/badge.svg)](https://github.com/Xoone0/company-os/actions/workflows/offline-ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
 ![Zero External Deps](https://img.shields.io/badge/Dependencies-Stdlib%20Only-10B981)
-![Offline Tests](https://img.shields.io/badge/Offline%20Tests-183%20Passed%20(6%20Suites)-0EA5E9)
+![Offline Tests](https://img.shields.io/badge/Offline%20Tests-219%20Passed%20(6%20Suites)-0EA5E9)
 ![Domain Scope](https://img.shields.io/badge/Domain-COMPANY%20Only-6366F1)
 ![Execution Lock](https://img.shields.io/badge/Default%20Mode-SYNTHETIC__OFFLINE-F59E0B)
 
@@ -17,7 +17,7 @@
 
 </div>
 
-**现场反馈与规划交接**：[FNOS 现场基线、使用反馈与 Antigravity 接棒](docs/FNOS_FIELD_FEEDBACK.md) · [FNOS 分阶段整改与演进规划](docs/FNOS_REMEDIATION_PLAN.md)。
+**现场反馈与规划交接**：[FNOS 现场基线、使用反馈与 Antigravity 接棒](docs/FNOS_FIELD_FEEDBACK.md) · [FNOS 分阶段整改与演进规划](docs/FNOS_REMEDIATION_PLAN.md) · [Hermes 插件来源收敛与 Track 1A 阻塞报告](docs/HERMES_PLUGIN_SOURCE_CONVERGENCE.md)。
 
 ---
 
@@ -44,7 +44,7 @@
 
 ## 系统拓扑、跨项目契约与双轨门禁数据流
 
-> 顶层契约总索引见 [contracts/README.md](contracts/README.md)（[`C-TICKET-001`](contracts/C-TICKET-001.md) · [`C-HANDOVER-001`](contracts/C-HANDOVER-001.md) · [`C-DELIVERY-001`](contracts/C-DELIVERY-001.md)）。
+> 顶层契约总索引见 [contracts/README.md](contracts/README.md)（[`C-TICKET-001`](contracts/C-TICKET-001.md) · [`C-HANDOVER-001`](contracts/C-HANDOVER-001.md) · [`C-DELIVERY-001`](contracts/C-DELIVERY-001.md) · [`C-DELIVERABLE-001`](contracts/C-DELIVERABLE-001.md)）。
 
 <p align="center">
   <img src="docs/assets/topology-dataflow.svg" alt="Company OS 系统拓扑、跨项目契约与双轨门禁数据流" width="100%" />
@@ -58,16 +58,16 @@
 
 | 项目 | 覆盖业务域 | 核心可用资产 | 测试覆盖 | 接棒入口 |
 |---|---|---|---|---|
-| **P05 · Company Business OS** | `D1` 客户经营<br>`D2` 商务签约<br>`D3` 项目交付 | `CordysCRMAdapter`（全量分页 + `get_customer` 详情闭环 + `429/502/503` 暂态拆分）<br>`maintenance_service.py`（无 `demo_*` 绕路领域编排 + 双轨门禁）<br>`handover_delivery_service.py`（`C-HANDOVER-001`/`C-DELIVERY-001` 校验、历史在途豁免、严格旁路审计与施工工单隔离）<br>`approval_guard.py`（批量审批提交/获批一致性、目标客户绑定与完整查重守卫）<br>`compatibility/`（SHA-256 锁定黄金基准） | `94 + 26 + 33`<br>（共 `153` 项） | [项目档案](projects/P05-company-business-os/PROJECT.md)<br>[当前状态](projects/P05-company-business-os/CURRENT_STATE.md)<br>[字段责任表](projects/P05-company-business-os/docs/FIELD_RESPONSIBILITY.md)<br>[下一步](projects/P05-company-business-os/NEXT_ACTIONS.md) |
+| **P05 · Company Business OS** | `D1` 客户经营<br>`D2` 商务签约<br>`D3` 项目交付 | `CordysCRMAdapter`（全量分页 + `get_customer` 详情闭环 + `429/502/503` 暂态拆分）<br>`maintenance_service.py`（无 `demo_*` 绕路领域编排 + 双轨门禁）<br>`handover_delivery_service.py`（`C-HANDOVER-001`/`C-DELIVERY-001` 校验、历史在途豁免、严格旁路审计与施工工单隔离）<br>`approval_guard.py`（批量审批提交/获批一致性、目标客户绑定与完整查重守卫）<br>`deliverable_registry.py`（Track 1A 独立 `ready` 交付物登记候选契约 `C-DELIVERABLE-001`、服务端已验证调用者角色门禁与 SHA-256 审计链）<br>`compatibility/`（SHA-256 锁定黄金基准） | `119 + 26 + 33`<br>（共 `178` 项） | [项目档案](projects/P05-company-business-os/PROJECT.md)<br>[当前状态](projects/P05-company-business-os/CURRENT_STATE.md)<br>[字段责任表](projects/P05-company-business-os/docs/FIELD_RESPONSIBILITY.md)<br>[下一步](projects/P05-company-business-os/NEXT_ACTIONS.md) |
 | **P07 · 公司售后服务系统** | `D4` 技术服务 | `OTOBOAdapter`（`C-TICKET-001` 提供方：单斜杠 `/` 与点段拦截、URL 百分号编码、搜索/详情响应规范化、错误信封拒收、受控 ISO 时间戳开关、显式 `ManualReview` 关联护栏） | `21` 项 | [项目档案](projects/P07-after-sales-otobo/PROJECT.md)<br>[当前状态](projects/P07-after-sales-otobo/CURRENT_STATE.md)<br>[C-TICKET-001](contracts/C-TICKET-001.md)<br>[下一步](projects/P07-after-sales-otobo/NEXT_ACTIONS.md) |
 | **P08 · 公司内容运营** | `D5` 知识运营 | 能碳讲座与直播五阶段内容资产登记模板（`SYNTH-P08-2026-001`）<br>`registry_validator.py`（强制 `COMPANY` 单线域、16 项字段、版本链与素材许可校验，未清权强制锁定外发门禁） | `5` 项 | [项目档案](projects/P08-company-content-operations/PROJECT.md)<br>[当前状态](projects/P08-company-content-operations/CURRENT_STATE.md)<br>[登记模板](projects/P08-company-content-operations/docs/CONTENT_ASSET_REGISTRY_TEMPLATE.md)<br>[下一步](projects/P08-company-content-operations/NEXT_ACTIONS.md) |
-| **全仓离线 CI 守卫** | 全仓治理 | `tests/test_repo_guardrails.py`（全仓 Markdown 相对链接 0 断链、`CONTRACT_REFERENCES.yaml` 禁用门禁、`compatibility/` SHA-256 硬锁、AST 零网络库导入与单线目录校验） | `4` 项 | [离线校验入口](tools/check_offline.py)<br>[CI 工作流](.github/workflows/offline-ci.yml)<br>[独立复核记录](docs/INDEPENDENT_REVIEW_LOG.md) |
+| **全仓离线 CI 守卫与脱敏工具** | 全仓治理 | `tests/test_repo_guardrails.py`（全仓 Markdown 相对链接 0 断链、`CONTRACT_REFERENCES.yaml` 禁用门禁、`compatibility/` SHA-256 硬锁、AST 零网络库导入与单线目录校验）<br>`tools/plugin_drift_manifest.py`（插件源码零泄漏结构差异清单） | `4 + 11`<br>（共 `15` 项） | [离线校验入口](tools/check_offline.py)<br>[CI 工作流](.github/workflows/offline-ci.yml)<br>[来源收敛报告](docs/HERMES_PLUGIN_SOURCE_CONVERGENCE.md) |
 
 ---
 
 ## 快速验证（零外部依赖）
 
-只需 **Python 3.11+** 标准库，在仓库根目录一键运行全部 6 组测试（共 `183` 项用例）：
+只需 **Python 3.11+** 标准库，在仓库根目录一键运行全部 6 组测试（共 `219` 项用例）：
 
 ```bash
 python -B tools/check_offline.py
@@ -84,12 +84,16 @@ company-os/
 │   ├── ARCHITECTURE.md                        # 四层五域架构、7 步闭环与代码数据流
 │   ├── PRODUCTION_READINESS.md                # 清单 A-D 与 5 道 READONLY_VERIFIED 总门禁
 │   ├── INDEPENDENT_REVIEW_LOG.md              # 独立逐行契约与代码复核记录
+│   ├── FNOS_FIELD_FEEDBACK.md                 # FNOS 现场只读复测基线
+│   ├── FNOS_REMEDIATION_PLAN.md               # Phase 0-3 分阶段整改规划
+│   ├── HERMES_PLUGIN_SOURCE_CONVERGENCE.md    # Hermes 插件来源收敛与 Track 1A 阻塞报告
 │   └── assets/                                # README 与架构图可视化资产（Banner + SVG）
 ├── contracts/
 │   ├── README.md                              # 顶层跨项目契约索引
 │   ├── C-TICKET-001.md                        # P07 -> P05 售后工单只读契约
 │   ├── C-HANDOVER-001.md                      # D2 -> D3 签约交接候选契约
-│   └── C-DELIVERY-001.md                      # D3/D4 -> D1 项目交付与转维保候选契约
+│   ├── C-DELIVERY-001.md                      # D3/D4 -> D1 项目交付与转维保候选契约
+│   └── C-DELIVERABLE-001.md                   # Track 1A 交付物登记候选契约（豁免待 DEC-03）
 ├── projects/
 │   ├── P05-company-business-os/               # CRM 适配、维保领域编排、D2/D3 台账与黄金基准
 │   ├── P07-after-sales-otobo/                 # OTOBO 适配器与 C-TICKET-001 测试
@@ -97,8 +101,11 @@ company-os/
 ├── provenance/                                # 导入来源与逐文件 SHA-256 清单
 ├── tests/
 │   ├── fixtures/                              # 明确标记 COMPANY_OS_SYNTHETIC_ONLY_V0 的合成夹具
-│   └── test_repo_guardrails.py                # 全仓链接、SHA-256、AST 零网络与单线守卫
-└── tools/check_offline.py                     # 6 组 172 项离线测试统一入口
+│   ├── test_repo_guardrails.py                # 全仓链接、SHA-256、AST 零网络与单线守卫
+│   └── test_plugin_drift_manifest.py          # 插件差异清单工具脱敏回归（PDM#01-11）
+└── tools/
+    ├── check_offline.py                       # 6 组 219 项离线测试统一入口
+    └── plugin_drift_manifest.py               # Hermes 插件零泄漏差异清单工具
 ```
 
 </details>
