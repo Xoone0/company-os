@@ -88,12 +88,12 @@ PR #19 现场复核与 [Workflow MCP 现场接口摘录](WORKFLOW_MCP_INTERFACE.
 
 - **候选契约与接口摘录**：[`contracts/C-DELIVERABLE-001.md`](../contracts/C-DELIVERABLE-001.md)（[`CONTRACT_REFERENCES.yaml`](../CONTRACT_REFERENCES.yaml) 中 `enabled: false`、`evidence_status: PENDING`）· [`WORKFLOW_MCP_INTERFACE.md`](WORKFLOW_MCP_INTERFACE.md)。
 - **领域层离线实现**：[`deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/deliverable_registry.py) + [`deliverable_catalog.json`](../tests/fixtures/maintenance/deliverable_catalog.json) + [`test_deliverable_registry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_deliverable_registry.py)（`DR#01–25`）。
-- **Workflow MCP 候选 ready-only 入口**：[`workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/workflow_ready_entry.py) + [`workflow_ready_catalog.json`](../tests/fixtures/maintenance/workflow_ready_catalog.json) + [`test_workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_workflow_ready_entry.py)（`WRE#01–22`）：
+- **Workflow MCP 候选 ready-only 入口**：[`workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/workflow_ready_entry.py) + [`workflow_ready_catalog.json`](../tests/fixtures/maintenance/workflow_ready_catalog.json) + [`test_workflow_ready_entry.py`](../projects/P05-company-business-os/modules/cordyscrm-integration/tests/test_workflow_ready_entry.py)（`WRE#01–27`）：
   - 直接对齐已核实的 4 个 Workflow MCP 工具原语、10 阶段顺序与 4 角色词表；
   - 锁定 `ExecutionMode.SYNTHETIC_OFFLINE`，拒绝 `WorkflowRolePolicy(confirmed=True)`（待 `DEC-06`）、非合成目录/后端与仅 `service_bearer_only` 的调用者上下文；
   - 客户端仅允许 `string` 入参 `project_id`、`name` 及可选 `stage`/`path`/`note`（显式 `null` 与尾部换行均拒收），显式拒收 `status`、`role`、`actor`、`waiver*`；
-  - 只读核验 `wf_project_get`（项目存在、非 `closed`、阶段一致）与 `wf_deliverables`（同名同 `path` 幂等 `DUPLICATE`、不同 `path` 冲突拒收、既有 `waived` 转人工核实），通过后向下游 `wf_deliverable_add` 写入固定 `status="ready"` 与服务端注入的 `role`/`actor`/`stage`；
-  - 提供 `validate_allowlist_safety()` 白名单守卫与 SHA-256 防篡改审计链 `verify_workflow_audit_chain()`。
+  - 只读核验 `wf_project_get` 与 `wf_deliverables`（遇任意失败信封、截断标记、条目错误或读异常立即返回 `REJECTED` + `BACKEND_READ_ERROR` 并记审计、阻断写入）；下游 `WorkflowBackend.wf_deliverable_add` 契约及 `SyntheticWorkflowBackend` 在互斥锁内原子复核项目当前阶段与 `(project_id, stage, name)` 唯一性（并发同键严格只写一次，其余返回 `DUPLICATE`）；写结果不确定（异常、歧义或缺少 `committed=False` 证明）返回 `MANUAL_REVIEW`（`BACKEND_WRITE_UNCERTAIN`）并记审计、禁止盲重试；
+  - `validate_allowlist_safety()` 白名单守卫**永久排除混合写工具 `wf_deliverable_add`**（`DEC-03` 仅针对未来独立豁免工具）；SHA-256 防篡改审计链 `verify_workflow_audit_chain()` 支持独立可信末端锚点 `WorkflowAuditAnchor(count, head_hash)` 检测尾部截断、全量清空与尾部伪造分叉。
 
 ### 3.3 建议的 Hermes 工作流 MCP 白名单变更草案（未部署，严禁直放 `wf_deliverable_add`）
 
