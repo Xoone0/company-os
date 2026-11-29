@@ -1,0 +1,27 @@
+{
+  "company_os_input_commit": "7d8cbefab65b01d10f1b0cc125b176522e8d115b",
+  "hermes_image_id": "sha256:4d2f4130af5e720f19f1e420c1f474fce4aadc164ff95be85d8cdfdc110e9946",
+  "hermes_image_ref": "nousresearch/hermes-agent:v0.23.5@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854",
+  "loaded_plugin_git_commit": null,
+  "observed_on": "2026-11-29",
+  "source": "FNOS runtime-loaded companyos-integration version 0.1.0",
+  "source_file_sha256": {
+    "__init__.py": "d661eca39b79e07a84c746bc409696fab1c78f040a56ea56c8dc26c0a66ff64a",
+    "companyos/__init__.py": "b026b5d14ebad59a10ceb2c5b270f600fee6b4a674690a7fe5f2e8f5f6ac4b53",
+    "companyos/adapters/__init__.py": "628d488d02e5e7a452acb63a6e42a10e76e2e0d7bd3b4844e0f74c74645ad39c",
+    "companyos/adapters/base.py": "670660ddfe848b65e3f32bd45820863d77969113874e364749f3062977ec7755",
+    "companyos/adapters/cordys.py": "81533b2d5707f34294ab58cc318c9beb571d96f6261fce8d8b02418f79362e8a",
+    "companyos/adapters/fnos.py": "904f0f2fdb20eaa84b801478ededc94968de73d28948490bb405f2009c64d28b",
+    "companyos/adapters/otobo.py": "cf38986bc16954051033a6e208584012408a28b43411ed9f6df6b586b17dab85",
+    "companyos/adapters/wikijs.py": "480a5b4f633b49c47184aa6e892cae7b14e60c11dad691a40fcec640f5f32c43",
+    "companyos/api.py": "305945762a504c08929ebd3fca8e374279af55d8be0fa5fcbec6facbd9a9ef6b",
+    "companyos/approvals.py": "2107322b3616806a1459906eda94cfbb963321fa6171e3e2582560880ddb0851",
+    "companyos/audit.py": "c962a7a4e1f514e648639376070b4324da8f5fe3e49d44f313d71cabf499e719",
+    "companyos/http_client.py": "66c69164f655ae2ad80bfc5b476d42a91556b2b2422cd2c7b543e46122a35830",
+    "companyos/identity.py": "20e4903d3cee5366f06a330ea8d792c7f4441c0f9e156bbb5b45d08c707c0b2d",
+    "companyos/paths.py": "119596ff14d51fb06e74e5a7418fbc411b7ec7856c765fcb3b487162e7c0fda6",
+    "companyos/policy.py": "38cb96adbc36afee84133a62e551ec2a403cfc4e25ab599db9543ddf60695626",
+    "companyos/systems.py": "6757cc012152419a59f7a8d32a6d0a2570519c0452bd4ee1f6a2b4eefb11d48a",
+    "plugin.yaml": "82b4bac4ea9d3236d119abd50026056ab625f33cbc7bc0c99fd73b2d17928ef5"
+  }
+}

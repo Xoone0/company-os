@@ -161,5 +161,5 @@
 | Phase 0A（技术通知闭环，待 `DEC-01`/`DEC-02`） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
 | Phase 1A（独立交付物登记入口；豁免待 `DEC-03`） | [契约与离线实现](../contracts/C-DELIVERABLE-001.md)（`DR#01–25`） | `PENDING`（`wf_deliverable_add` 混用 `waived`，未放行） | 离线 `DR#01–25` 通过；现场已核实真实阶段词表，待独立入口实现、必交物目录与 `DEC-06` | 默认与技术档案白名单均维持现状 | `N/A`（未部署） | `BLOCKED`（待独立 `ready` 入口/目录/`DEC-06`） |
 | Phase 1B（旁路只读审计 + 历史豁免） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |
-| Phase 2（3 漂移文件收敛 + 清单 D1） | [收敛报告与清单工具](HERMES_PLUGIN_SOURCE_CONVERGENCE.md)（`PDM#01–11`） | `PENDING`（3 差异已取证，权威待裁决） | 离线 `PDM#01–11` 通过；待正式裁决 3 差异文件并归档 | 未改动 FNOS 加载插件 | `N/A`（未部署） | `BLOCKED`（待权威裁决与源码归档） |
+| Phase 2（3 漂移文件收敛 + 清单 D1） | [Hermes 加载源码与来源清单](../ops/fnos/companyos-integration/README.md) | 现网加载 v0.1.0 作为归档基线 | 镜像隔离核验 68 项集成检查与 4 项专项回归通过 | 待独立复核和受控发布核验 | `N/A`（未部署） | `IN_REVIEW` |
 | Phase 3（`C-TICKET-001` 脱敏取证） | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `OPEN` |

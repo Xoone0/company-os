@@ -133,7 +133,7 @@
 | CordysCRM | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` |
 | OTOBO（Web/Daemon/DB/Redis/ES） | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` |
 | Wiki.js（含自有扩展） | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` |
-| Company Hermes / 企业 Skills | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` | `UNKNOWN` |
+| Company Hermes / 企业 Skills | [companyos-integration 运行源码归档](../ops/fnos/companyos-integration/README.md) 供独立复核，其他 Skills 待核对 | 当前插件使用源码挂载，受控构建与发布待验证 | [现网镜像 ID 与逐文件 SHA-256](../ops/fnos/companyos-integration/source-baseline.json) | 镜像隔离验证通过，现场发布链待核对 | Company Hermes 维护方 |
 
 ### D2. `D2/D3` 顶层候选契约真实源系统归属
 
