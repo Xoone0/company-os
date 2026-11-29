@@ -1,22 +1,27 @@
 """Track 1A candidate: offline deliverable-registration entry point (`C-DELIVERABLE-001`).
 
-Minimal, fail-closed contract for the Hermes workflow-MCP "deliverable registration" tool
-proposed in `docs/FNOS_REMEDIATION_PLAN.md` Track 1A. This module is a **synthetic-only
-reference implementation** used to converge the tool contract, role gate, audit trail and
-regression suite before any live tool is allow-listed. It has no transport and never
+Minimal, fail-closed contract for the dedicated Hermes workflow-MCP "deliverable
+registration" entry point proposed in `docs/FNOS_REMEDIATION_PLAN.md` Track 1A.
+Field verification on FNOS confirmed that the existing live tool `wf_deliverable_add`
+accepts both `status=ready` and `status=waived`; allowing it directly would expose
+waivers before `DEC-03`. Track 1A therefore requires a dedicated ready-only entry point
+where the server fixes `status="ready"` and authorizes against the server-verified
+caller identity (never a self-asserted payload role).
+
+This module is a **synthetic-only reference implementation** with no transport and no
 writes to the workflow service, CordysCRM, OTOBO or any notification channel.
 
 Guardrails:
-- Only `ExecutionMode.SYNTHETIC_OFFLINE` is accepted; every other mode is refused as an
-  unauthorized write path (no production write is authorized yet).
-- Role gate is injected via `RolePolicy` and is **deny-all by default**. The production
-  role matrix is pending business decision `DEC-06`; tests use an explicitly unconfirmed
-  synthetic candidate policy.
-- Waiver fields are rejected outright (`WAIVER_PENDING_DEC_03`); the controlled waiver
-  tool is plan-only until `DEC-03`.
-- Artifacts are referenced, never stored: `artifact_ref` must use the controlled
-  `synthetic://` scheme and carry a SHA-256 digest. Hosts, IP literals, file paths and
-  other URL schemes are rejected.
+- Only `ExecutionMode.SYNTHETIC_OFFLINE` is accepted; non-synthetic ledgers,
+  non-synthetic catalogs and `RolePolicy(confirmed=True)` are all refused before `DEC-06`.
+- Role gate is injected via `RolePolicy`, **deny-all by default**, and evaluated solely
+  against the server-verified `verified_caller_role`.
+- Client-supplied `status` is rejected (`status="waived"` -> `WAIVER_PENDING_DEC_03`,
+  any other `status` -> `STATUS_SERVER_FIXED`); accepted entries are fixed to `"ready"`.
+- Any `waiver*` field is rejected outright (`WAIVER_PENDING_DEC_03`); controlled waivers
+  remain plan-only until `DEC-03`.
+- All regex field validators use `fullmatch()` so trailing newlines cannot bypass format
+  checks or split deduplication keys.
 - Every attempt (accepted, duplicate or rejected) is appended to an in-memory SHA-256
   hash-chained audit log holding desensitized fields only (never the free-text note).
 """
@@ -37,8 +42,11 @@ from maintenance_service import ExecutionMode, ExecutionModeError, parse_control
 
 CONTRACT_ID = "C-DELIVERABLE-001"
 CONTRACT_VERSION = "v0.1-candidate"
-# The live Workflow MCP tool name is not yet confirmed from the authorized FNOS environment.
-TOOL_NAME_PLACEHOLDER = "PENDING_LIVE_WORKFLOW_MCP_TOOL_NAME"
+# Verified live FNOS tool accepts both status=ready and status=waived; DO NOT allowlist directly.
+LIVE_EXISTING_TOOL_DO_NOT_ALLOWLIST = "wf_deliverable_add"
+# Dedicated server-fixed ready-only registration tool name still pending implementation/confirmation.
+TOOL_NAME_PLACEHOLDER = "PENDING_DEDICATED_READY_ONLY_TOOL_NAME"
+FIXED_STATUS = "ready"
 
 CANONICAL_ROLES = frozenset({"Sales Agent", "Project Agent", "Technical Agent"})
 
@@ -55,20 +63,20 @@ REQUIRED_FIELDS = (
     "deliverable_type",
     "artifact_ref",
     "artifact_sha256",
-    "submitted_by_role",
     "submitted_on",
 )
-OPTIONAL_FIELDS = ("note",)
+OPTIONAL_FIELDS = ("submitted_by_role", "note")
 _CONTROL_FIELDS = ("_fixture_marker",)
 ALLOWED_FIELDS = frozenset(REQUIRED_FIELDS + OPTIONAL_FIELDS + _CONTROL_FIELDS)
 
 NOTE_MAX_LEN = 200
 
-_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$")
-_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# All field patterns are evaluated with fullmatch() so trailing newlines are strictly rejected.
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,63}")
+_TOKEN_RE = re.compile(r"[a-z][a-z0-9_]{1,63}")
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
 # Controlled logical namespace (no dots/IPs) followed by 1..7 non-dot path segments.
-_ARTIFACT_REF_RE = re.compile(r"^synthetic://[a-z][a-z0-9_-]{0,31}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,63}){1,7}$")
+_ARTIFACT_REF_RE = re.compile(r"synthetic://[a-z][a-z0-9_-]{0,31}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,63}){1,7}")
 _IPV4_RE = re.compile(r"(?:^|[^0-9])\d{1,3}(?:\.\d{1,3}){3}(?:$|[^0-9])")
 _EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
@@ -78,7 +86,8 @@ _CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 REASON_MESSAGES = MappingProxyType({
     "PAYLOAD_NOT_MAPPING": "请求必须是映射对象",
     "SYNTHETIC_MARKER_MISSING": "离线模式仅接受带合成标记的请求",
-    "WAIVER_PENDING_DEC_03": "豁免待 DEC-03：交付物登记入口不接受任何豁免字段",
+    "WAIVER_PENDING_DEC_03": "豁免待 DEC-03：交付物登记入口禁止任何豁免字段或 status=waived",
+    "STATUS_SERVER_FIXED": "status 由服务端固定为 ready，不接受客户端传入",
     "UNKNOWN_FIELD": "存在契约外字段",
     "MISSING_FIELD": "缺少必填字段",
     "INVALID_REQUEST_ID": "request_id 格式无效",
@@ -89,7 +98,9 @@ REASON_MESSAGES = MappingProxyType({
     "DELIVERABLE_TYPE_NOT_REQUIRED": "该阶段不要求此交付物类型",
     "INVALID_ARTIFACT_REF": "artifact_ref 必须是受控 synthetic:// 引用",
     "INVALID_ARTIFACT_SHA256": "artifact_sha256 必须是 64 位小写十六进制",
+    "UNVERIFIED_CALLER_IDENTITY": "缺少或无效的服务端已验证调用者角色",
     "UNKNOWN_ROLE": "submitted_by_role 不是规范匿名角色",
+    "CALLER_ROLE_MISMATCH": "submitted_by_role 与服务端已验证调用者角色不一致",
     "ROLE_DENIED": "角色策略未授权该登记（生产角色矩阵待 DEC-06）",
     "INVALID_SUBMITTED_ON": "submitted_on 必须是 YYYY-MM-DD",
     "SUBMITTED_ON_IN_FUTURE": "submitted_on 晚于基准日",
@@ -126,7 +137,7 @@ class DeliverableRequirementCatalog:
             if stage not in CANONICAL_DELIVERY_STAGES:
                 raise DeliverableRegistryError(f"catalog stage {stage!r} is not canonical")
             if not isinstance(types, list) or not all(
-                isinstance(t, str) and _TOKEN_RE.match(t) for t in types
+                isinstance(t, str) and _TOKEN_RE.fullmatch(t) for t in types
             ):
                 raise DeliverableRegistryError(f"catalog stage {stage!r} must list snake_case type tokens")
             if len(set(types)) != len(types):
@@ -167,7 +178,7 @@ class RolePolicy:
                     or len(pair) != 2
                     or pair[0] not in CANONICAL_DELIVERY_STAGES
                     or not isinstance(pair[1], str)
-                    or not _TOKEN_RE.match(pair[1])
+                    or not _TOKEN_RE.fullmatch(pair[1])
                 ):
                     raise DeliverableRegistryError(f"invalid policy grant pair {pair!r} for {role!r}")
 
@@ -203,6 +214,7 @@ class DeliverableEntry:
     submitted_by_role: str
     submitted_on: str
     legacy_in_flight: bool
+    status: str = FIXED_STATUS
 
 
 @dataclass(frozen=True)
@@ -234,6 +246,7 @@ class AuditEvent:
     submitted_by_role: str | None
     artifact_sha256: str | None
     entry_id: str | None
+    status: str | None
     legacy_in_flight: bool
     policy_confirmed: bool
     prev_hash: str
@@ -273,19 +286,20 @@ def _note_issue(note: Any) -> str | None:
 
 
 def _is_valid_artifact_ref(ref: str) -> bool:
-    if not _ARTIFACT_REF_RE.match(ref) or ".." in ref or _IPV4_RE.search(ref):
+    if not _ARTIFACT_REF_RE.fullmatch(ref) or ".." in ref or _IPV4_RE.search(ref):
         return False
     segments = ref[len("synthetic://"):].split("/")
     return all(seg not in ("", ".", "..") for seg in segments)
 
 
-def _canonical_request(doc: Mapping[str, Any]) -> str:
+def _canonical_request(doc: Mapping[str, Any], verified_caller_role: str | None) -> str:
     subset = {k: doc.get(k) for k in REQUIRED_FIELDS + OPTIONAL_FIELDS}
+    subset["_verified_caller_role"] = verified_caller_role
     return json.dumps(subset, sort_keys=True, ensure_ascii=True, default=str)
 
 
 class DeliverableRegistry:
-    """Synthetic-only deliverable registration entry point with role gate and audit chain."""
+    """Synthetic-only ready-only deliverable registration entry point with verified caller gate."""
 
     def __init__(
         self,
@@ -304,10 +318,19 @@ class DeliverableRegistry:
             raise ExecutionModeError(f"{CONTRACT_ID}: ledger must be a SYNTHETIC_OFFLINE DeliveryLedger")
         if not isinstance(catalog, DeliverableRequirementCatalog):
             raise TypeError("catalog must be a DeliverableRequirementCatalog")
+        if catalog.source != "synthetic_fixture":
+            raise ExecutionModeError(
+                f"{CONTRACT_ID}: SYNTHETIC_OFFLINE refuses catalog with source {catalog.source!r}"
+            )
         if type(as_of) is not date:
             raise TypeError("as_of must be a datetime.date instance")
         if role_policy is not None and not isinstance(role_policy, RolePolicy):
             raise TypeError("role_policy must be a RolePolicy or None")
+        if role_policy is not None and role_policy.confirmed:
+            raise ExecutionModeError(
+                f"{CONTRACT_ID}: SYNTHETIC_OFFLINE refuses confirmed RolePolicy "
+                f"(production role matrix pending {role_policy.decision_ref})"
+            )
         self._ledger = ledger
         self._catalog = catalog
         self._as_of = as_of
@@ -325,7 +348,12 @@ class DeliverableRegistry:
     def audit_log(self) -> tuple[AuditEvent, ...]:
         return tuple(self._audit)
 
-    def register(self, payload: Any) -> RegistrationResult:
+    def register(
+        self,
+        payload: Any,
+        *,
+        verified_caller_role: str | None = None,
+    ) -> RegistrationResult:
         if not isinstance(payload, Mapping):
             return self._finish(DECISION_REJECTED, ("PAYLOAD_NOT_MAPPING",), {}, None, ())
 
@@ -337,8 +365,16 @@ class DeliverableRegistry:
         keys = [k for k in payload.keys()]
         if any(isinstance(k, str) and k.lower().startswith("waiver") for k in keys):
             reasons.append("WAIVER_PENDING_DEC_03")
+        if "status" in payload:
+            raw_status = payload.get("status")
+            if isinstance(raw_status, str) and raw_status.strip().lower() == "waived":
+                reasons.append("WAIVER_PENDING_DEC_03")
+            else:
+                reasons.append("STATUS_SERVER_FIXED")
         if any(
-            k not in ALLOWED_FIELDS and not (isinstance(k, str) and k.lower().startswith("waiver"))
+            k not in ALLOWED_FIELDS
+            and k != "status"
+            and not (isinstance(k, str) and k.lower().startswith("waiver"))
             for k in keys
         ):
             reasons.append("UNKNOWN_FIELD")
@@ -348,9 +384,21 @@ class DeliverableRegistry:
         ):
             reasons.append("MISSING_FIELD")
 
+        if isinstance(verified_caller_role, str) and verified_caller_role in CANONICAL_ROLES:
+            safe["submitted_by_role"] = verified_caller_role
+        else:
+            reasons.append("UNVERIFIED_CALLER_IDENTITY")
+
+        if "submitted_by_role" in payload and payload.get("submitted_by_role") is not None:
+            claimed_role = payload.get("submitted_by_role")
+            if not isinstance(claimed_role, str) or claimed_role not in CANONICAL_ROLES:
+                reasons.append("UNKNOWN_ROLE")
+            elif "submitted_by_role" in safe and claimed_role != safe["submitted_by_role"]:
+                reasons.append("CALLER_ROLE_MISMATCH")
+
         request_id = payload.get("request_id")
         if isinstance(request_id, str) and request_id.strip():
-            if _REQUEST_ID_RE.match(request_id):
+            if _REQUEST_ID_RE.fullmatch(request_id):
                 safe["request_id"] = request_id
             else:
                 reasons.append("INVALID_REQUEST_ID")
@@ -389,17 +437,10 @@ class DeliverableRegistry:
 
         sha = payload.get("artifact_sha256")
         if isinstance(sha, str) and sha.strip():
-            if _SHA256_RE.match(sha):
+            if _SHA256_RE.fullmatch(sha):
                 safe["artifact_sha256"] = sha
             else:
                 reasons.append("INVALID_ARTIFACT_SHA256")
-
-        role = payload.get("submitted_by_role")
-        if isinstance(role, str) and role.strip():
-            if role in CANONICAL_ROLES:
-                safe["submitted_by_role"] = role
-            else:
-                reasons.append("UNKNOWN_ROLE")
 
         submitted_on = payload.get("submitted_on")
         if isinstance(submitted_on, str) and submitted_on.strip():
@@ -440,11 +481,12 @@ class DeliverableRegistry:
             and (project.legacy_grandfathered or (linked_handover is not None and linked_handover.legacy_grandfathered))
         )
 
+        canonical = _canonical_request(payload, safe.get("submitted_by_role"))
         if "request_id" in safe and safe["request_id"] in self._by_request:
             prior_canonical, prior_entry, _prior_decision = self._by_request[safe["request_id"]]
-            if prior_canonical == _canonical_request(payload) and prior_entry is not None and not reasons:
+            if prior_canonical == canonical and prior_entry is not None and not reasons:
                 return self._finish(DECISION_DUPLICATE, (), safe, prior_entry, (), legacy)
-            if prior_canonical != _canonical_request(payload):
+            if prior_canonical != canonical:
                 reasons.append("REQUEST_ID_CONFLICT")
 
         if reasons:
@@ -453,7 +495,7 @@ class DeliverableRegistry:
         dedupe = (safe["project_id"], safe["deliverable_type"], safe["artifact_sha256"])
         if dedupe in self._by_dedupe:
             prior = self._by_dedupe[dedupe]
-            self._by_request[safe["request_id"]] = (_canonical_request(payload), prior, DECISION_DUPLICATE)
+            self._by_request[safe["request_id"]] = (canonical, prior, DECISION_DUPLICATE)
             return self._finish(DECISION_DUPLICATE, (), safe, prior, (), legacy)
 
         entry_id = f"DLV-SYN-{len(self._entries) + 1:06d}"
@@ -468,10 +510,11 @@ class DeliverableRegistry:
             submitted_by_role=safe["submitted_by_role"],
             submitted_on=payload["submitted_on"],
             legacy_in_flight=legacy,
+            status=FIXED_STATUS,
         )
         self._entries[entry_id] = entry
         self._by_dedupe[dedupe] = entry_id
-        self._by_request[safe["request_id"]] = (_canonical_request(payload), entry_id, DECISION_ACCEPTED)
+        self._by_request[safe["request_id"]] = (canonical, entry_id, DECISION_ACCEPTED)
         warnings = ("LEGACY_IN_FLIGHT_FLAGGED",) if legacy else ()
         return self._finish(DECISION_ACCEPTED, (), safe, entry_id, warnings, legacy)
 
@@ -499,6 +542,7 @@ class DeliverableRegistry:
             "submitted_by_role": safe.get("submitted_by_role"),
             "artifact_sha256": safe.get("artifact_sha256"),
             "entry_id": entry_id,
+            "status": FIXED_STATUS if decision in (DECISION_ACCEPTED, DECISION_DUPLICATE) else None,
             "legacy_in_flight": legacy,
             "policy_confirmed": self._policy.confirmed,
             "prev_hash": prev,

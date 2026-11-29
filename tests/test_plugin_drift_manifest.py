@@ -1,4 +1,4 @@
-"""Synthetic tests for tools/plugin_drift_manifest.py (PDM#01–08). No real plugin source is used."""
+"""Synthetic tests for tools/plugin_drift_manifest.py (PDM#01–10). No real plugin source is used."""
 from __future__ import annotations
 
 import contextlib
@@ -169,6 +169,68 @@ class PluginDriftManifestTests(unittest.TestCase):
         self.assertEqual(sorted(sym), [pdm.MODULE_SYMBOL, "Adapter", "Adapter.read", "Adapter.write", "_call"])
         with self.assertRaises(NotADirectoryError):
             pdm.build_manifest(self.tmp / "missing")
+
+    def test_pdm09_sensitive_directories_are_pruned(self):
+        write_tree(self.left, {
+            "pkg/secrets/helper.py": f'TOKEN = "{SECRET_CANARY}"\n',
+            "pkg/credentials/nested/loader.py": f'KEY = "{SECRET_CANARY}"\n',
+            "pkg/env/prod.py": f'KEY = "{SECRET_CANARY}"\n',
+            "pkg/.env/local.py": f'KEY = "{SECRET_CANARY}"\n',
+        })
+        m = pdm.build_manifest(self.left)
+        self.assertEqual(m["file_count"], 6)
+        for forbidden in (
+            "pkg/secrets/helper.py",
+            "pkg/credentials/nested/loader.py",
+            "pkg/env/prod.py",
+            "pkg/.env/local.py",
+        ):
+            self.assertNotIn(forbidden, m["files"])
+        self.assertEqual(
+            m["skipped_sensitive"],
+            ["pkg/.env", "pkg/credentials", "pkg/env", "pkg/secrets"],
+        )
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symlink unsupported")
+    def test_pdm10_symlinks_to_sensitive_or_non_py_targets_skipped(self):
+        write_tree(self.left, {
+            "pkg/secrets/helper.py": f'KEY = "{SECRET_CANARY}"\n',
+            "pkg/secrets.py": f'KEY = "{SECRET_CANARY}"\n',
+            "pkg/.env": f"K={SECRET_CANARY}\n",
+            "pkg/config.json": f'{{"k": "{SECRET_CANARY}"}}\n',
+            "pkg/__pycache__/cached.py": SAME,
+        })
+        try:
+            os.symlink(self.left / "pkg" / "secrets.py", self.left / "pkg" / "alias_file.py")
+            os.symlink(self.left / "pkg" / "secrets" / "helper.py", self.left / "pkg" / "alias_dir_file.py")
+            os.symlink(self.left / "pkg" / ".env", self.left / "pkg" / "alias_env.py")
+            os.symlink(self.left / "pkg" / "config.json", self.left / "pkg" / "alias_cfg.py")
+            os.symlink(self.left / "pkg" / "secrets", self.left / "pkg" / "alias_dir")
+            os.symlink(self.left / "pkg" / "__pycache__" / "cached.py", self.left / "pkg" / "alias_cache.py")
+        except OSError:
+            self.skipTest("cannot create symlink")
+        m = pdm.build_manifest(self.left)
+        self.assertEqual(m["file_count"], 6)
+        for alias in (
+            "pkg/alias_file.py",
+            "pkg/alias_dir_file.py",
+            "pkg/alias_env.py",
+            "pkg/alias_cfg.py",
+            "pkg/alias_cache.py",
+        ):
+            self.assertNotIn(alias, m["files"])
+        for expected in (
+            "pkg/.env",
+            "pkg/alias_cfg.py",
+            "pkg/alias_dir",
+            "pkg/alias_dir_file.py",
+            "pkg/alias_env.py",
+            "pkg/alias_file.py",
+            "pkg/secrets",
+            "pkg/secrets.py",
+        ):
+            self.assertIn(expected, m["skipped_sensitive"])
+        self.assertNotIn(SECRET_CANARY, json.dumps(m))
 
 
 if __name__ == "__main__":

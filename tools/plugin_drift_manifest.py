@@ -34,7 +34,18 @@ from typing import Any
 MANIFEST_VERSION = "plugin-drift-manifest/v1"
 MODULE_SYMBOL = "<module>"
 EXCLUDED_DIRS = frozenset({"__pycache__", ".git", ".hg", ".svn", ".venv", "venv", "node_modules", ".mypy_cache"})
-_SENSITIVE_NAME_RE = re.compile(r"(secret|credential|passw|token|private[_-]?key|\.env|_env\.py$|^env\.py$)", re.I)
+_SENSITIVE_NAME_RE = re.compile(
+    r"(secret|credential|passw|token|private[_-]?key|\.env|_env(?:\.py)?$|^env(?:\.py)?$)",
+    re.I,
+)
+
+
+def _has_sensitive_part(rel_path: Path) -> bool:
+    return any(_SENSITIVE_NAME_RE.search(part) for part in rel_path.parts)
+
+
+def _has_excluded_dir(rel_path: Path) -> bool:
+    return any(part in EXCLUDED_DIRS for part in rel_path.parts[:-1])
 
 
 def _sha256_hex(data: bytes) -> str:
@@ -102,23 +113,54 @@ def build_manifest(root: Path) -> dict[str, Any]:
     skipped_sensitive: list[str] = []
     skipped_outside: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames if d not in EXCLUDED_DIRS)
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            dpath = Path(dirpath) / d
+            drel_path = dpath.relative_to(root)
+            drel = drel_path.as_posix()
+            if d in EXCLUDED_DIRS:
+                continue
+            if _has_sensitive_part(drel_path):
+                skipped_sensitive.append(drel)
+                continue
+            if dpath.is_symlink():
+                try:
+                    resolved_drel = dpath.resolve().relative_to(resolved_root)
+                except (ValueError, RuntimeError, OSError):
+                    skipped_outside.append(drel)
+                    continue
+                if _has_sensitive_part(resolved_drel):
+                    skipped_sensitive.append(drel)
+                continue
+            kept_dirs.append(d)
+        dirnames[:] = kept_dirs
+
         for name in sorted(filenames):
             full = Path(dirpath) / name
-            rel = full.relative_to(root).as_posix()
-            if _SENSITIVE_NAME_RE.search(name):
+            rel_path = full.relative_to(root)
+            rel = rel_path.as_posix()
+            if _has_sensitive_part(rel_path):
                 skipped_sensitive.append(rel)
                 continue
             if not name.endswith(".py"):
                 continue
             try:
-                full.resolve().relative_to(resolved_root)
-            except ValueError:
+                resolved_full = full.resolve()
+                resolved_rel = resolved_full.relative_to(resolved_root)
+            except (ValueError, RuntimeError, OSError):
                 skipped_outside.append(rel)
                 continue
-            if not full.is_file():
+            if _has_sensitive_part(resolved_rel):
+                skipped_sensitive.append(rel)
                 continue
-            files[rel] = describe_file(full)
+            if _has_excluded_dir(resolved_rel):
+                continue
+            if full.is_symlink() and not resolved_full.name.endswith(".py"):
+                skipped_sensitive.append(rel)
+                continue
+            if not resolved_full.is_file():
+                continue
+            files[rel] = describe_file(resolved_full)
     return {
         "manifest_version": MANIFEST_VERSION,
         "file_count": len(files),
